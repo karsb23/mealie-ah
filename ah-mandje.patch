@@ -1,0 +1,384 @@
+diff --git a/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue b/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
+new file mode 100644
+index 0000000..a23f866
+--- /dev/null
++++ b/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
+@@ -0,0 +1,140 @@
++<template>
++  <div v-if="products.length || dialog">
++    <v-btn
++      block
++      color="primary"
++      class="my-2"
++      :prepend-icon="$globals.icons.cartCheck"
++      @click="openDialog"
++    >
++      Naar AH-mandje
++    </v-btn>
++
++    <BaseDialog
++      v-model="dialog"
++      bottom-sheet
++      title="Naar AH-mandje"
++      :icon="$globals.icons.cartCheck"
++      disable-submit-on-enter
++    >
++      <v-card-text class="py-2">
++        <template v-if="!opened">
++          <v-checkbox
++            v-for="product in snapshot"
++            :key="product.code"
++            v-model="selectedCodes"
++            :value="product.code"
++            color="primary"
++            density="comfortable"
++            hide-details
++          >
++            <template #label>
++              <span class="font-weight-bold mr-2">{{ product.packs }}×</span>
++              <span>
++                {{ stripUnitHint(product.name) }}
++                <span class="d-block text-caption">{{ product.items.map(getAmount).join(" + ") }}</span>
++              </span>
++            </template>
++          </v-checkbox>
++
++          <div v-if="withoutCode.length" class="mt-4">
++            <div class="font-weight-bold">
++              Zelf toevoegen (geen AH-code)
++            </div>
++            <a
++              v-for="item in withoutCode"
++              :key="item.id"
++              class="d-block py-2"
++              :href="getSearchUrl(item)"
++              target="_blank"
++              rel="noopener noreferrer"
++            >
++              {{ stripUnitHint(item.display) }}
++            </a>
++          </div>
++        </template>
++
++        <p v-else class="py-4">
++          Staat alles in je AH-mandje? Vink de {{ selectedProducts.length }} producten dan hier af.
++        </p>
++      </v-card-text>
++
++      <template #card-actions>
++        <v-btn variant="text" color="grey" @click="dialog = false">
++          Sluiten
++        </v-btn>
++        <v-spacer />
++        <v-btn v-if="opened" variant="text" @click="opened = false">
++          Terug
++        </v-btn>
++        <v-btn v-if="opened" variant="flat" color="primary" @click="checkSelected">
++          Afvinken
++        </v-btn>
++        <v-btn
++          v-else
++          variant="flat"
++          color="primary"
++          :disabled="!selectedProducts.length"
++          :href="cartUrl"
++          target="_blank"
++          rel="noopener noreferrer"
++          @click="opened = true"
++        >
++          Open AH
++        </v-btn>
++      </template>
++    </BaseDialog>
++  </div>
++</template>
++
++<script setup lang="ts">
++import {
++  buildAhCartUrl,
++  buildAhProducts,
++  getItemsWithoutAhCode,
++  type AhProduct,
++} from "~/composables/shopping-list-page/use-ah-cart";
++import type { ShoppingListItemOut } from "~/lib/api/types/household";
++
++const props = defineProps<{ items: ShoppingListItemOut[] }>();
++const emit = defineEmits<{ (e: "check", items: ShoppingListItemOut[]): void }>();
++
++const dialog = ref(false);
++const opened = ref(false);
++const selectedCodes = ref<string[]>([]);
++// The list refreshes in the background. The dialog keeps the products as they were when it opened.
++const snapshot = ref<AhProduct[]>([]);
++const withoutCode = ref<ShoppingListItemOut[]>([]);
++
++const products = computed(() => buildAhProducts(props.items));
++const selectedProducts = computed(() => snapshot.value.filter(({ code }) => selectedCodes.value.includes(code)));
++const cartUrl = computed(() => buildAhCartUrl(selectedProducts.value));
++
++function openDialog() {
++  snapshot.value = products.value;
++  withoutCode.value = getItemsWithoutAhCode(props.items);
++  selectedCodes.value = snapshot.value.filter(product => product.preselected).map(({ code }) => code);
++  opened.value = false;
++  dialog.value = true;
++}
++
++/** Food names can end in a hint such as "(per gram)", which only helps when a recipe is written. */
++function stripUnitHint(text: string): string {
++  return text.replace(/\s*\(per [^)]*\)/i, "");
++}
++
++function getAmount(item: ShoppingListItemOut): string {
++  return item.display.replace(item.food?.name ?? "", "").trim() || "1";
++}
++
++function getSearchUrl(item: ShoppingListItemOut): string {
++  const query = stripUnitHint(item.food?.name || item.note || item.display);
++  return `https://www.ah.nl/zoeken?query=${encodeURIComponent(query)}`;
++}
++
++function checkSelected() {
++  const ids = new Set(selectedProducts.value.flatMap(product => product.items.map(({ id }) => id)));
++  emit("check", props.items.filter(item => ids.has(item.id) && !item.checked));
++  dialog.value = false;
++}
++</script>
+diff --git a/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts b/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts
+new file mode 100644
+index 0000000..b7781dc
+--- /dev/null
++++ b/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts
+@@ -0,0 +1,99 @@
++import { describe, expect, test } from "vitest";
++import type { ShoppingListItemOut } from "~/lib/api/types/household";
++import { makeIngredientFood, makeShoppingListItem } from "~/tests/factories";
++import { buildAhCartUrl, buildAhProducts, getItemsWithoutAhCode, parseAhCode } from "../use-ah-cart";
++
++function item(id: string, description: string, quantity: number, unit?: string, checked = false): ShoppingListItemOut {
++  return makeShoppingListItem({
++    id,
++    quantity,
++    checked,
++    display: id,
++    food: makeIngredientFood({ id, name: id, description }),
++    unit: unit ? { id: unit, name: unit } as ShoppingListItemOut["unit"] : null,
++  });
++}
++
++describe("parseAhCode", () => {
++  test("reads the product number and pack size", () => {
++    expect(parseAhCode(" AH:164358:1000 ")).toEqual({ code: "164358", packSize: 1000 });
++    expect(parseAhCode("ah:4117")).toEqual({ code: "4117", packSize: 1 });
++    expect(parseAhCode("AH:1:0.5")).toEqual({ code: "1", packSize: 0.5 });
++  });
++
++  test("rejects anything else", () => {
++    for (const value of ["", null, undefined, "AH:", "AH:12:0", "AH:12:x", "Lekker met AH:12:1"]) {
++      expect(parseAhCode(value)).toBeNull();
++    }
++  });
++});
++
++describe("buildAhProducts", () => {
++  test("rounds up to whole packs", () => {
++    const products = buildAhProducts([
++      item("aardappel", "AH:164358:1000", 1100, "gram"),
++      item("tomaat", "AH:30851:400", 400, "gram"),
++    ]);
++    expect(products.map(p => [p.code, p.packs])).toEqual([["164358", 2], ["30851", 1]]);
++  });
++
++  test("adds up items with the same product before it rounds", () => {
++    const products = buildAhProducts([
++      item("spaghetti", "AH:62028:500", 200, "gram"),
++      item("tagliatelle", "AH:62028:500", 250, "gram"),
++    ]);
++    expect(products).toHaveLength(1);
++    expect(products[0]).toMatchObject({ packs: 1, preselected: true });
++    expect(products[0]!.items).toHaveLength(2);
++  });
++
++  test("does not round up on floating point noise", () => {
++    const items = [0.1, 0.2].map((quantity, i) => item(`${i}`, "AH:1:0.3", quantity));
++    expect(buildAhProducts(items)[0]!.packs).toBe(1);
++  });
++
++  test("converts kilogram and liter to the pack unit", () => {
++    const products = buildAhProducts([
++      item("rijst", "AH:470852:1000", 1.5, "kilogram"),
++      item("melk", "AH:200486:2000", 2, "liter"),
++    ]);
++    expect(products.map(p => p.packs)).toEqual([2, 1]);
++  });
++
++  test("asks for one pack of spoon-sized amounts and leaves it unselected", () => {
++    const products = buildAhProducts([item("uienpoeder", "AH:415006:50", 60, "theelepel")]);
++    expect(products[0]).toMatchObject({ packs: 1, preselected: false });
++  });
++
++  test("counts a pack as a whole pack", () => {
++    expect(buildAhProducts([item("macaroni", "AH:543589:1000", 2, "pak")])[0]!.packs).toBe(2);
++  });
++
++  test("selects a product when another item needs a real amount", () => {
++    const products = buildAhProducts([
++      item("a", "AH:1:100", 2, "eetlepel"),
++      item("b", "AH:1:100", 150, "gram"),
++    ]);
++    expect(products[0]).toMatchObject({ packs: 2, preselected: true });
++  });
++
++  test("needs at least one pack when there is no quantity", () => {
++    expect(buildAhProducts([item("a", "AH:1:100", 0)])[0]!.packs).toBe(1);
++  });
++
++  test("skips checked items and items without a code", () => {
++    const items = [item("a", "AH:1:1", 1, undefined, true), item("b", "", 1), item("c", "", 1, undefined, true)];
++    expect(buildAhProducts(items)).toEqual([]);
++    expect(getItemsWithoutAhCode(items).map(i => i.id)).toEqual(["b"]);
++  });
++});
++
++describe("buildAhCartUrl", () => {
++  test("lists every product with its pack count", () => {
++    const products = buildAhProducts([
++      item("a", "AH:164358:1000", 1100, "gram"),
++      item("b", "AH:62028:500", 200, "gram"),
++    ]);
++    expect(buildAhCartUrl(products)).toBe("https://www.ah.nl/mijnlijst/add-multiple?p=164358:2&p=62028:1");
++  });
++});
+diff --git a/frontend/app/composables/shopping-list-page/use-ah-cart.ts b/frontend/app/composables/shopping-list-page/use-ah-cart.ts
+new file mode 100644
+index 0000000..13e2f81
+--- /dev/null
++++ b/frontend/app/composables/shopping-list-page/use-ah-cart.ts
+@@ -0,0 +1,91 @@
++import type { ShoppingListItemOut } from "~/lib/api/types/household";
++
++const AH_CART_URL = "https://www.ah.nl/mijnlijst/add-multiple";
++
++/** Matches a food description such as "AH:164358:1000" (product number and pack size). */
++const AH_CODE_PATTERN = /^AH:(\d+)(?::(\d+(?:\.\d+)?))?$/i;
++
++/** Pack sizes are in grams, milliliters or pieces, so larger units are converted to those. */
++const UNIT_FACTORS: Record<string, number> = {
++  kilogram: 1000,
++  liter: 1000,
++  deciliter: 100,
++  centiliter: 10,
++};
++
++/** Units that stand for a whole pack, whatever its size. */
++const PACK_UNITS = new Set(["pak", "pakje", "doos", "blik", "blikje", "pot", "potje", "zak", "zakje", "fles"]);
++
++/** Amounts too small to tell how much of a pack they use. Usually still in the cupboard. */
++const SPOON_UNITS = new Set(["theelepel", "eetlepel", "snuf", "snufje", "scheutje"]);
++
++export interface AhCode {
++  code: string;
++  packSize: number;
++}
++
++export interface AhProduct {
++  code: string;
++  name: string;
++  packs: number;
++  preselected: boolean;
++  items: ShoppingListItemOut[];
++}
++
++export function parseAhCode(description: string | null | undefined): AhCode | null {
++  const match = description?.trim().match(AH_CODE_PATTERN);
++  if (!match?.[1]) {
++    return null;
++  }
++
++  const packSize = match[2] ? parseFloat(match[2]) : 1;
++  return packSize > 0 ? { code: match[1], packSize } : null;
++}
++
++function getUnitName(item: ShoppingListItemOut): string {
++  return item.unit?.name?.trim().toLowerCase() ?? "";
++}
++
++/** The share of a pack that an item needs, or null when the amount is spoon-sized. */
++function getPackShare(item: ShoppingListItemOut, packSize: number): number | null {
++  const unit = getUnitName(item);
++  if (SPOON_UNITS.has(unit)) {
++    return null;
++  }
++
++  const quantity = item.quantity || 0;
++  return PACK_UNITS.has(unit) ? quantity : (quantity * (UNIT_FACTORS[unit] ?? 1)) / packSize;
++}
++
++/** Groups the unchecked items by AH product and works out how many packs each one needs. */
++export function buildAhProducts(items: ShoppingListItemOut[]): AhProduct[] {
++  const products = new Map<string, AhProduct & { share: number }>();
++
++  for (const item of items) {
++    const ah = item.checked ? null : parseAhCode(item.food?.description);
++    if (!ah) {
++      continue;
++    }
++
++    const product = products.get(ah.code)
++      ?? { code: ah.code, name: item.food?.name ?? item.display, packs: 1, preselected: false, items: [], share: 0 };
++    const share = getPackShare(item, ah.packSize);
++
++    product.items.push(item);
++    product.share += share ?? 0;
++    product.preselected ||= share !== null;
++    // The rounding hides floating point noise, so 0.1 + 0.2 does not become an extra pack
++    product.packs = Math.max(1, Math.ceil(Number(product.share.toFixed(6))));
++    products.set(ah.code, product);
++  }
++
++  return Array.from(products.values(), ({ share: _, ...product }) => product);
++}
++
++export function getItemsWithoutAhCode(items: ShoppingListItemOut[]): ShoppingListItemOut[] {
++  return items.filter(item => !item.checked && !parseAhCode(item.food?.description));
++}
++
++export function buildAhCartUrl(products: AhProduct[]): string {
++  return `${AH_CART_URL}?${products.map(({ code, packs }) => `p=${code}:${packs}`).join("&")}`;
++}
+diff --git a/frontend/app/pages/shopping-lists/[id].vue b/frontend/app/pages/shopping-lists/[id].vue
+index 4cf2f0c..1b6d319 100644
+--- a/frontend/app/pages/shopping-lists/[id].vue
++++ b/frontend/app/pages/shopping-lists/[id].vue
+@@ -159,6 +159,12 @@
+       :description="$t('shopping-list.you-are-offline-description')"
+     />
+ 
++    <AhCartDialog
++      v-if="!edit"
++      :items="shoppingList.listItems || []"
++      @check="checkItems"
++    />
++
+     <!-- Viewer -->
+     <section
+       v-if="!edit"
+@@ -384,6 +390,7 @@
+ <script setup lang="ts">
+ import { VueDraggable } from "vue-draggable-plus";
+ import RecipeList from "~/components/Domain/Recipe/RecipeList.vue";
++import AhCartDialog from "~/components/Domain/ShoppingList/AhCartDialog.vue";
+ import MultiPurposeLabelSection from "~/components/Domain/ShoppingList/MultiPurposeLabelSection.vue";
+ import ShoppingListAddItemForm from "~/components/Domain/ShoppingList/ShoppingListAddItemForm.vue";
+ import ShoppingListQuickAdd from "~/components/Domain/ShoppingList/ShoppingListQuickAdd.vue";
+@@ -476,6 +483,10 @@ const {
+   hasSearchResults,
+ } = shoppingListPage;
+ 
++function checkItems(items: ShoppingListItemOut[]) {
++  items.forEach(item => saveListItem({ ...item, checked: true }));
++}
++
+ // Once per streak of failures: the items stay queued and look saved, so this is the only sign they aren't
+ watch(shoppingListPage.hasFailedWrites, (failed) => {
+   if (failed) {
