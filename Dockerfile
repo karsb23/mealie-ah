@@ -7,8 +7,8 @@ ARG MEALIE_VERSION
 RUN npm install --global pnpm@12.27.0
 RUN git clone --depth 1 --branch "$MEALIE_VERSION" https://github.com/mealie-recipes/mealie.git /mealie
 WORKDIR /mealie
-COPY ah-mandje.patch /tmp/
-RUN git apply --verbose /tmp/ah-mandje.patch
+COPY ah-mandje.patch in-bezit.patch /tmp/
+RUN git apply --verbose /tmp/ah-mandje.patch /tmp/in-bezit.patch
 WORKDIR /mealie/frontend
 RUN pnpm clean-install && pnpm nuxt prepare
 RUN pnpm vitest --watch=false app/composables/shopping-list-page

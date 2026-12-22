@@ -1,0 +1,310 @@
+diff --git a/frontend/app/components/Domain/Recipe/AhPriceEditor.vue b/frontend/app/components/Domain/Recipe/AhPriceEditor.vue
+index 8fa4b4d..0344a39 100644
+--- a/frontend/app/components/Domain/Recipe/AhPriceEditor.vue
++++ b/frontend/app/components/Domain/Recipe/AhPriceEditor.vue
+@@ -9,7 +9,7 @@
+         :model-value="place"
+         :items="PLACES"
+         label="Waar komt dit vandaan?"
+-        @update:model-value="set('koopplek', $event)"
++        @update:model-value="setPlace($event)"
+       />
+ 
+       <template v-if="place === 'ah'">
+@@ -68,6 +68,13 @@
+         />
+       </template>
+ 
++      <p v-else-if="onHand" class="text-body-2 mb-0">
++        In bezit: telt niet mee in de prijs van een recept.
++        <template v-if="shop">
++          Is het op, zet "In bezit" dan uit. Dan geldt weer {{ shop }}.
++        </template>
++      </p>
++
+       <v-row v-else-if="place === 'elders'" dense>
+         <v-col cols="12">
+           <v-text-field v-bind="text('winkel')" label="Winkel" />
+@@ -90,7 +97,7 @@
+ 
+ <script setup lang="ts">
+ import { getAhProductUrl, parseProductNumber } from "~/composables/shopping-list-page/use-ah-cart";
+-import { getToday, parseAmount, withoutAhPrice } from "~/composables/shopping-list-page/use-ah-prices";
++import { getPlaceText, getToday, parseAmount, withoutAhPrice } from "~/composables/shopping-list-page/use-ah-prices";
+ 
+ type Extras = Record<string, unknown>;
+ 
+@@ -102,6 +109,8 @@ const PLACES = [
+ ];
+ 
+ const extras = defineModel<Extras | null>();
++/** Mealie's own setting. Food that is on hand comes from the cupboard, whatever its shop is. */
++const onHand = defineModel<boolean>("onHand", { default: false });
+ const isValid = defineModel<boolean>("isValid", { default: true });
+ 
+ /** What is typed in an amount field, as long as it isn't a valid amount. */
+@@ -110,7 +119,8 @@ const drafts = ref<Record<string, string>>({});
+ const codeDraft = ref<string | null>(null);
+ 
+ const own = computed<Extras>(() => extras.value ?? {});
+-const place = computed(() => String(own.value.koopplek ?? ""));
++const place = computed(() => onHand.value ? "voorraadkast" : String(own.value.koopplek ?? ""));
++const shop = computed(() => getPlaceText({ name: "", extras: own.value }));
+ const code = computed(() => String(own.value.ah_code ?? ""));
+ 
+ const packSizeError = computed(() => code.value && !own.value.ah_inhoud ? "Vul de inhoud in" : "");
+@@ -137,6 +147,14 @@ onUnmounted(() => {
+   isValid.value = true;
+ });
+ 
++function setPlace(value: string) {
++  const inCupboard = value === "voorraadkast";
++  onHand.value = inCupboard;
++  if (!inCupboard) {
++    set("koopplek", value);
++  }
++}
++
+ function set(key: string, value: string) {
+   const { [key]: _, ...rest } = own.value;
+   const next: Extras = value ? { ...rest, [key]: value } : rest;
+diff --git a/frontend/app/components/Domain/Recipe/AhRecipeCost.vue b/frontend/app/components/Domain/Recipe/AhRecipeCost.vue
+index f5546f8..0e1d0ff 100644
+--- a/frontend/app/components/Domain/Recipe/AhRecipeCost.vue
++++ b/frontend/app/components/Domain/Recipe/AhRecipeCost.vue
+@@ -88,7 +88,7 @@ import {
+   type AhCostLine,
+   type AhSkipReason,
+ } from "~/composables/shopping-list-page/use-ah-prices";
+-import { stripUnitHint } from "~/composables/shopping-list-page/use-ah-cart";
++import { stripUnitHint, withCupboard } from "~/composables/shopping-list-page/use-ah-cart";
+ import type { RecipeIngredient } from "~/lib/api/types/recipe";
+ 
+ const props = withDefaults(defineProps<{ ingredients: RecipeIngredient[]; scale?: number }>(), { scale: 1 });
+@@ -104,7 +104,12 @@ const SKIP_TEXTS: Record<AhSkipReason, string> = {
+ const open = ref(false);
+ const { parseIngredientText } = useIngredientTextParser();
+ 
+-const cost = computed(() => getAhRecipeCost(props.ingredients, props.scale));
++const auth = useMealieAuth();
++const ingredients = computed(() => props.ingredients.map(ingredient => ({
++  ...ingredient,
++  food: ingredient.food && withCupboard(ingredient.food, auth.user.value?.householdSlug),
++})));
++const cost = computed(() => getAhRecipeCost(ingredients.value, props.scale));
+ const counted = computed(() => cost.value.lines.filter(line => !line.skipped));
+ const skipped = computed(() => cost.value.lines.filter(line => line.skipped));
+ 
+diff --git a/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts b/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts
+index d352fea..ee9b196 100644
+--- a/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts
++++ b/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts
+@@ -106,6 +106,12 @@ describe("the place from the food dialog", () => {
+     expect(getItemsFromElsewhere(items).map(i => i.id)).toEqual(["elders"]);
+     expect(getItemsWithoutAhCode(items).map(i => i.id)).toEqual(["kast", "leeg"]);
+   });
++
++  test("still buys food that is on hand, because someone put it on the list", () => {
++    const owned = placed("op", { koopplek: "ah", ah_code: "5", ah_inhoud: "300" });
++    owned.food!.householdsWithIngredientFood = ["thuis"];
++    expect(buildAhProducts([owned])).toMatchObject([{ code: "5", packs: 1 }]);
++  });
+ });
+ 
+ describe("buildAhCartUrl", () => {
+diff --git a/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts b/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
+index f095594..7a8beaf 100644
+--- a/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
++++ b/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
+@@ -1,8 +1,8 @@
+ import { describe, expect, test } from "vitest";
+ import type { RecipeIngredient } from "~/lib/api/types/recipe";
+ import { makeIngredientFood } from "~/tests/factories";
+-import { formatAhDate, getAhPrice, getAhRecipeCost, getFixedPrice, getToday, moveDescriptionToExtras, parseAmount } from "../use-ah-prices";
+-import { getAhCode, getFoodPlace } from "../use-ah-cart";
++import { formatAhDate, getAhPrice, getAhRecipeCost, getFixedPrice, getToday, parseAmount, toEditableFood } from "../use-ah-prices";
++import { getAhCode, getFoodPlace, withCupboard } from "../use-ah-cart";
+ 
+ const TODAY = "2026-12-22";
+ 
+@@ -175,9 +175,9 @@ describe("getAhRecipeCost", () => {
+   });
+ });
+ 
+-describe("moveDescriptionToExtras", () => {
++describe("toEditableFood", () => {
+   test("moves a code and keeps the price", () => {
+-    const moved = moveDescriptionToExtras(ricotta);
++    const moved = toEditableFood(ricotta);
+     expect(moved.description).toBe("");
+     expect(moved.extras).toMatchObject({ koopplek: "ah", ah_code: "608537", ah_inhoud: "125", ah_prijs: "1.49" });
+     expect(getAhCode(moved)).toEqual(getAhCode(ricotta));
+@@ -185,12 +185,32 @@ describe("moveDescriptionToExtras", () => {
+     expect(ricotta.description).toBe("AH:608537:125");
+   });
+ 
+-  test("moves the cupboard and leaves everything else alone", () => {
+-    expect(moveDescriptionToExtras(food("a", "Voorraadkast"))).toMatchObject({
+-      description: "", extras: { koopplek: "voorraadkast" },
+-    });
+-    for (const same of [food("a", "Lekker"), food("a", "AH:1:1", undefined, { koopplek: "elders" }), moveDescriptionToExtras(ricotta)]) {
+-      expect(moveDescriptionToExtras(same)).toBe(same);
++  test("turns the cupboard into on hand", () => {
++    expect(toEditableFood(food("a", "Voorraadkast"))).toMatchObject({ onHand: true, description: "", extras: {} });
++    const chosen = toEditableFood(food("a", "Lekker", undefined, { koopplek: "voorraadkast", eigen: "x" }));
++    expect(chosen).toMatchObject({ onHand: true, description: "Lekker" });
++    expect(chosen.extras).toEqual({ eigen: "x" });
++  });
++
++  test("leaves everything else alone", () => {
++    for (const same of [food("a", "Lekker"), food("a", "AH:1:1", undefined, { koopplek: "elders" }), toEditableFood(ricotta)]) {
++      expect(toEditableFood(same)).toBe(same);
++    }
++  });
++});
++
++describe("withCupboard", () => {
++  const owned = { ...ricotta, householdsWithIngredientFood: ["thuis"] };
++
++  test("does not count what the household has on hand", () => {
++    const shown = withCupboard(owned, "thuis");
++    expect(getAhRecipeCost([line(shown, 60, "gram")], 1, TODAY).lines[0]).toMatchObject({ place: "pantry", used: null });
++    expect(getAhCode(owned)?.code).toBe("608537");
++  });
++
++  test("ignores other households and visitors", () => {
++    for (const household of ["buren", "", undefined]) {
++      expect(withCupboard(owned, household)).toBe(owned);
+     }
+   });
+ });
+diff --git a/frontend/app/composables/shopping-list-page/use-ah-cart.ts b/frontend/app/composables/shopping-list-page/use-ah-cart.ts
+index 247cf43..7b8cd8f 100644
+--- a/frontend/app/composables/shopping-list-page/use-ah-cart.ts
++++ b/frontend/app/composables/shopping-list-page/use-ah-cart.ts
+@@ -86,6 +86,16 @@ export function getFoodPlace(food: Food | null | undefined): FoodPlace {
+   return PANTRY_PATTERN.test(food?.description ?? "") ? "pantry" : "unknown";
+ }
+ 
++/**
++ * The food as the household sees it: what is on hand, comes from the cupboard. The shop stays stored
++ * with the food, so it counts again as soon as the food isn't on hand anymore.
++ */
++export function withCupboard<T extends Food>(food: T, household: string | null | undefined): T {
++  return household && food.householdsWithIngredientFood?.includes(household)
++    ? { ...food, extras: { ...food.extras, koopplek: "voorraadkast" } }
++    : food;
++}
++
+ /** The AH product of a food, or null when it isn't bought at AH or has no product number yet. */
+ export function getAhCode(food: Food | null | undefined): AhCode | null {
+   if (getFoodPlace(food) !== "ah") {
+diff --git a/frontend/app/composables/shopping-list-page/use-ah-prices.ts b/frontend/app/composables/shopping-list-page/use-ah-prices.ts
+index b545187..c39e5df 100644
+--- a/frontend/app/composables/shopping-list-page/use-ah-prices.ts
++++ b/frontend/app/composables/shopping-list-page/use-ah-prices.ts
+@@ -255,20 +255,21 @@ export function withoutAhPrice(extras: Extras): Extras {
+ }
+ 
+ /**
+- * The food as the dialog edits it: a code or "Voorraadkast" in the description moves to its own fields.
+- * Nothing changes for a food where the place was chosen before.
++ * The food as the dialog edits it. A code in the description moves to its own fields, and "Voorraadkast"
++ * becomes Mealie's own "on hand". Nothing changes for a food that already works that way.
+  */
+-export function moveDescriptionToExtras<T extends Food>(food: T): T {
++export function toEditableFood<T extends Food & { onHand?: boolean }>(food: T): T {
++  const { koopplek, ...extras } = food.extras ?? {};
+   const place = getFoodPlace(food);
+-  if (food.extras?.koopplek || (place !== "ah" && place !== "pantry")) {
+-    return food;
++  if (place === "pantry") {
++    return { ...food, onHand: true, description: koopplek ? food.description : "", extras };
+   }
+ 
+   const ah = getAhCode(food);
+-  const moved = ah
+-    ? { koopplek: "ah", ah_code: ah.code, ah_inhoud: String(ah.packSize) }
+-    : { koopplek: "voorraadkast" };
+-  return { ...food, description: "", extras: { ...food.extras, ...moved } };
++  if (koopplek || !ah) {
++    return food;
++  }
++  return { ...food, description: "", extras: { ...extras, koopplek: "ah", ah_code: ah.code, ah_inhoud: String(ah.packSize) } };
+ }
+ 
+ const euro = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" });
+diff --git a/frontend/app/pages/group/data/foods.vue b/frontend/app/pages/group/data/foods.vue
+index afbf4a9..7aafe2e 100644
+--- a/frontend/app/pages/group/data/foods.vue
++++ b/frontend/app/pages/group/data/foods.vue
+@@ -196,11 +196,11 @@
+       </template>
+ 
+       <template #[`item.ahPlace`]="{ item }">
+-        <AhFoodPlace :food="item" />
++        <AhFoodPlace :food="withCupboard(item, userHousehold)" />
+       </template>
+ 
+       <template #[`item.ahPrice`]="{ item }">
+-        <AhFoodPrice :food="item" />
++        <AhFoodPrice :food="withCupboard(item, userHousehold)" />
+       </template>
+ 
+       <template #[`item.recipeCount`]="{ item }">
+@@ -247,7 +247,12 @@
+       </template>
+ 
+       <template #create-dialog-bottom>
+-        <AhPriceEditor v-model="createForm.data.extras" v-model:is-valid="createPriceValid" class="mb-4" />
++        <AhPriceEditor
++          v-model="createForm.data.extras"
++          v-model:on-hand="createForm.data.onHand"
++          v-model:is-valid="createPriceValid"
++          class="mb-4"
++        />
+       </template>
+ 
+       <template #edit-dialog-bottom>
+@@ -255,6 +260,7 @@
+           v-if="editForm.data.id"
+           :key="editForm.data.id"
+           v-model="editForm.data.extras"
++          v-model:on-hand="editForm.data.onHand"
+           v-model:is-valid="editPriceValid"
+           class="mb-4"
+         />
+@@ -312,7 +318,8 @@ import MultiPurposeLabel from "~/components/Domain/ShoppingList/MultiPurposeLabe
+ import { useLocales } from "~/composables/use-locales";
+ import { normalizeFilter } from "~/composables/use-utils";
+ import { alert } from "~/composables/use-toast";
+-import { getAhPrice, getFixedPrice, getPlaceText, moveDescriptionToExtras } from "~/composables/shopping-list-page/use-ah-prices";
++import { getAhPrice, getFixedPrice, getPlaceText, toEditableFood } from "~/composables/shopping-list-page/use-ah-prices";
++import { withCupboard } from "~/composables/shopping-list-page/use-ah-cart";
+ import { useFoodStore, useLabelStore } from "~/composables/store";
+ import type { MultiPurposeLabelOut } from "~/lib/api/types/labels";
+ import type { AutoFormItems } from "~/types/auto-forms";
+@@ -418,11 +425,12 @@ const foodStore = useFoodStore();
+ const foods = computed(() =>
+   foodStore.store.value.map((food) => {
+     const onHand = food.householdsWithIngredientFood?.includes(userHousehold.value) || false;
++    const shown = withCupboard(food, userHousehold.value);
+     return {
+       ...food,
+       onHand,
+-      ahPlace: getPlaceText(food),
+-      ahPrice: (getAhPrice(food) ?? getFixedPrice(food))?.price ?? null,
++      ahPlace: getPlaceText(shown),
++      ahPrice: (getAhPrice(shown) ?? getFixedPrice(shown))?.price ?? null,
+     } as IngredientFoodWithOnHand;
+   }),
+ );
+@@ -550,7 +558,7 @@ const {
+ } = useEditDialogRecipes("foods");
+ 
+ async function onEditDialogOpen(item: IngredientFoodWithOnHand) {
+-  editForm.data = moveDescriptionToExtras(editForm.data);
++  editForm.data = toEditableFood(editForm.data);
+   await openEditRecipes(item?.id);
+ }
+ 

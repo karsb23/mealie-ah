@@ -7,16 +7,18 @@ De officiële Mealie-image met drie toevoegingen:
 
 ## Werking
 - Bij een levensmiddel kies je Albert Heijn, andere winkel of voorraadkast, met AH-code, inhoud, prijs en bonus. Dit staat in de extra velden (`extras`) van het levensmiddel. Is er niets gekozen, dan telt een omschrijving als `AH:<productnummer>:<verpakkingsinhoud>` of `Voorraadkast` nog.
+- Voorraadkast is Mealie's eigen instelling **In bezit**. Zo'n levensmiddel telt niet mee in de kosten. Winkel, AH-code en prijs blijven bewaard en gelden weer als "In bezit" uit gaat.
+- Staat iets dat in bezit is toch op de boodschappenlijst, dan neemt de AH-knop het gewoon mee.
 - Hoeveelheden worden per AH-product opgeteld en dan pas naar hele verpakkingen afgerond.
 - Theelepels, eetlepels en snufjes tellen in het mandje als één verpakking en staan standaard uit. Bij verbruik telt een theelepel als 5 en een eetlepel als 15 gram.
 - Regels zonder AH-code krijgen een zoeklink naar ah.nl.
 - "Open AH" opent `https://www.ah.nl/mijnlijst/add-multiple?p=<nr>:<aantal>&...`. Er wordt niets besteld. Daarna kun je de regels laten afvinken.
 
 ## Gekozen aanpak
-Een kleine patch in plaats van een volledige fork: bij elke Mealie-versie hoeft alleen `ah-mandje.patch` opnieuw te passen. Afgevallen: een losse pagina naast Mealie (extra adres om open te zetten) en een pull request met alleen AH (weinig kans).
+Kleine patches in plaats van een volledige fork: bij elke Mealie-versie hoeven alleen `ah-mandje.patch` en daarna `in-bezit.patch` opnieuw te passen. Afgevallen: een losse pagina naast Mealie (extra adres om open te zetten) en een pull request met alleen AH (weinig kans).
 Database en backend blijven ongewijzigd, dus teruggaan is de officiële image met hetzelfde versienummer terugzetten. De extra velden blijven dan bewaard, maar zijn daar niet zichtbaar.
 
 ## Updates
-De workflow kijkt dagelijks of er een nieuwe Mealie-versie is en bouwt dan een image met hetzelfde versienummer. Past de patch niet meer of falen de tests, dan komt er geen nieuwe image en blijft de vorige beschikbaar.
+De workflow kijkt dagelijks of er een nieuwe Mealie-versie is en bouwt dan een image met hetzelfde versienummer. Passen de patches niet meer of falen de tests, dan komt er geen nieuwe image en blijft de vorige beschikbaar.
 
-De patch valt net als Mealie onder AGPL-3.0.
+De patches vallen net als Mealie onder AGPL-3.0.
