@@ -1,0 +1,1018 @@
+diff --git a/frontend/app/components/Domain/Recipe/AhFoodPlace.vue b/frontend/app/components/Domain/Recipe/AhFoodPlace.vue
+index a44e359..4130f4a 100644
+--- a/frontend/app/components/Domain/Recipe/AhFoodPlace.vue
++++ b/frontend/app/components/Domain/Recipe/AhFoodPlace.vue
+@@ -3,8 +3,8 @@
+     Albert Heijn
+-    <div class="text-caption">
+-      <a v-if="ah" :href="getAhProductUrl(ah.code)" target="_blank" rel="noopener noreferrer">{{ ah.code }}</a>
+-      <template v-else>
+-        nog geen AH-code
+-      </template>
+-      <span v-if="ah" class="opacity-70"> inhoud {{ ah.packSize }}</span>
++    <div v-for="pack in packs" :key="pack.code" class="text-caption">
++      <a :href="getAhProductUrl(pack.code)" target="_blank" rel="noopener noreferrer">{{ pack.code }}</a>
++      <span class="opacity-70"> inhoud {{ pack.size }}</span>
++    </div>
++    <div v-if="!packs.length" class="text-caption">
++      nog geen AH-code
+     </div>
+@@ -17,4 +17,4 @@
+ <script setup lang="ts">
+-import { getAhCode, getAhProductUrl, getFoodPlace } from "~/composables/shopping-list-page/use-ah-cart";
+-import { getPlaceText } from "~/composables/shopping-list-page/use-ah-prices";
++import { getAhProductUrl, getFoodPlace } from "~/composables/shopping-list-page/use-ah-cart";
++import { getAhPacks, getPlaceText } from "~/composables/shopping-list-page/use-ah-prices";
+ import type { IngredientFoodOut } from "~/lib/api/types/recipe";
+@@ -24,3 +24,3 @@ const props = defineProps<{ food: IngredientFoodOut }>();
+ const place = computed(() => getFoodPlace(props.food));
+-const ah = computed(() => getAhCode(props.food));
++const packs = computed(() => getAhPacks(props.food));
+ </script>
+diff --git a/frontend/app/components/Domain/Recipe/AhFoodPrice.vue b/frontend/app/components/Domain/Recipe/AhFoodPrice.vue
+index 7b00085..659bdd8 100644
+--- a/frontend/app/components/Domain/Recipe/AhFoodPrice.vue
++++ b/frontend/app/components/Domain/Recipe/AhFoodPrice.vue
+@@ -9,2 +9,6 @@
+     </div>
++    <div v-for="pack in others" :key="pack.code" class="text-caption">
++      <AhAmount :price="pack.price!.price" :bonus-price="pack.price!.bonus?.fromCount === 1 ? pack.price!.bonus.unitPrice : null" />
++      <span class="opacity-70"> (inhoud {{ pack.size }})</span>
++    </div>
+   </div>
+@@ -17,3 +21,3 @@
+ import AhAmount from "./AhAmount.vue";
+-import { formatAhDate, formatEuro, getAhPrice, getFixedPrice } from "~/composables/shopping-list-page/use-ah-prices";
++import { formatAhDate, formatEuro, getAhPacks, getAhPrice, getFixedPrice } from "~/composables/shopping-list-page/use-ah-prices";
+ import type { IngredientFoodOut } from "~/lib/api/types/recipe";
+@@ -23,2 +27,3 @@ const props = defineProps<{ food: IngredientFoodOut }>();
+ const price = computed(() => getAhPrice(props.food));
++const others = computed(() => getAhPacks(props.food).slice(1).filter(pack => pack.price));
+ const fixed = computed(() => getFixedPrice(props.food));
+diff --git a/frontend/app/components/Domain/Recipe/AhPackFields.vue b/frontend/app/components/Domain/Recipe/AhPackFields.vue
+new file mode 100644
+index 0000000..fd7e4af
+--- /dev/null
++++ b/frontend/app/components/Domain/Recipe/AhPackFields.vue
+@@ -0,0 +1,123 @@
++<template>
++  <div>
++    <v-row dense>
++      <v-col cols="12" sm="6">
++        <v-text-field
++          :model-value="codeDraft ?? code"
++          label="AH-code"
++          hint="Nummer of link van de productpagina"
++          persistent-hint
++          :error-messages="codeError"
++          @update:model-value="setCode($event)"
++        />
++      </v-col>
++      <v-col cols="12" sm="6">
++        <v-text-field
++          v-bind="amount('ah_inhoud', packSizeError)"
++          label="Inhoud van de verpakking"
++          hint="In gram, milliliter of stuks, net als in je recepten"
++          persistent-hint
++        />
++      </v-col>
++      <v-col v-if="code" cols="12">
++        <a :href="getAhProductUrl(code)" target="_blank" rel="noopener noreferrer">Bekijk het product bij AH</a>
++      </v-col>
++    </v-row>
++
++    <v-row v-if="code" dense class="mt-2">
++      <v-col cols="12" sm="6">
++        <v-text-field v-bind="amount('ah_prijs')" label="Normale prijs" prefix="€" />
++      </v-col>
++      <v-col v-if="!open" cols="12" sm="6" class="d-flex align-center">
++        <v-btn variant="text" size="small" @click="open = true">
++          Bonus en eigen prijs
++        </v-btn>
++      </v-col>
++      <template v-else>
++        <v-col cols="12" sm="6">
++          <v-text-field v-bind="amount('ah_bonus_prijs')" label="Bonusprijs per stuk" prefix="€" />
++        </v-col>
++        <v-col cols="12" sm="6">
++          <v-text-field v-bind="text('ah_bonus')" label="Bonusactie" placeholder="1 + 1 gratis" />
++        </v-col>
++        <v-col cols="12" sm="6">
++          <v-text-field v-bind="amount('ah_bonus_vanaf')" label="Bonus vanaf aantal" placeholder="1" />
++        </v-col>
++        <v-col cols="12" sm="6">
++          <v-text-field v-bind="text('ah_bonus_van')" label="Bonus van" type="date" />
++        </v-col>
++        <v-col cols="12" sm="6">
++          <v-text-field v-bind="text('ah_bonus_tot')" label="Bonus tot en met" type="date" :error-messages="untilError" />
++        </v-col>
++      </template>
++    </v-row>
++    <v-switch
++      v-if="code && open"
++      :model-value="own.ah_prijs_zelf === 'ja'"
++      color="primary"
++      label="Prijs zelf bijhouden"
++      hint="Uit: de vrijdagcontrole vult prijs en bonus opnieuw in. Aan: jouw gegevens blijven staan."
++      persistent-hint
++      @update:model-value="set('ah_prijs_zelf', $event ? 'ja' : '')"
++    />
++  </div>
++</template>
++
++<script setup lang="ts">
++import { useAhFields } from "~/composables/shopping-list-page/use-ah-fields";
++import { getAhProductUrl, parseProductNumber } from "~/composables/shopping-list-page/use-ah-cart";
++import { withoutAhPrice } from "~/composables/shopping-list-page/use-ah-prices";
++
++type Extras = Record<string, unknown>;
++
++const props = withDefaults(defineProps<{
++  /** Codes of the other packs of this food. */
++  takenCodes?: string[];
++  /** Hides the bonus until it is asked for. */
++  compact?: boolean;
++  /** Without a code, the other packs of the food would not count either. */
++  required?: boolean;
++}>(), { takenCodes: () => [], compact: false, required: false });
++
++const own = defineModel<Extras>({ required: true });
++const isValid = defineModel<boolean>("isValid", { default: true });
++
++const { drafts, set, text, amount } = useAhFields(own);
++/** What is typed as AH code, as long as it isn't a product number. */
++const codeDraft = ref<string | null>(null);
++
++const code = computed(() => String(own.value.ah_code ?? ""));
++const open = ref(!props.compact || !!own.value.ah_bonus || own.value.ah_prijs_zelf === "ja");
++
++const codeError = computed(() => {
++  if (codeDraft.value !== null) {
++    return "Plak de link of het nummer van het product";
++  }
++  if (code.value && props.takenCodes.includes(code.value)) {
++    return "Deze verpakking staat er al";
++  }
++  return !code.value && (props.required || (props.compact && own.value.ah_inhoud)) ? "Vul de AH-code in" : "";
++});
++const packSizeError = computed(() => code.value && !own.value.ah_inhoud ? "Vul de inhoud in" : "");
++const untilError = computed(() => {
++  const { ah_bonus, ah_bonus_prijs, ah_bonus_van, ah_bonus_tot } = own.value;
++  if ((ah_bonus || ah_bonus_prijs) && !ah_bonus_tot) {
++    return "Vul in tot wanneer de bonus geldt";
++  }
++  return ah_bonus_van && ah_bonus_tot && String(ah_bonus_tot) < String(ah_bonus_van) ? "Ligt voor de begindatum" : "";
++});
++
++watch([drafts, codeError, packSizeError, untilError, code], () => {
++  isValid.value = !Object.keys(drafts.value).length && !codeError.value && !packSizeError.value && !(code.value && untilError.value);
++}, { immediate: true });
++
++function setCode(value: string | null) {
++  const typed = value ?? "";
++  const number = parseProductNumber(typed);
++  codeDraft.value = typed.trim() && !number ? typed : null;
++  if (codeDraft.value === null && (number ?? "") !== code.value) {
++    const { ah_code: _, ...rest } = withoutAhPrice(own.value);
++    own.value = number ? { ...rest, ah_code: number } : rest;
++  }
++}
++</script>
+diff --git a/frontend/app/components/Domain/Recipe/AhPriceEditor.vue b/frontend/app/components/Domain/Recipe/AhPriceEditor.vue
+index 0344a39..ea77e4a 100644
+--- a/frontend/app/components/Domain/Recipe/AhPriceEditor.vue
++++ b/frontend/app/components/Domain/Recipe/AhPriceEditor.vue
+@@ -15,55 +15,28 @@
+       <template v-if="place === 'ah'">
+-        <v-row dense>
+-          <v-col cols="12" sm="6">
+-            <v-text-field
+-              :model-value="codeDraft ?? code"
+-              label="AH-code"
+-              hint="Nummer of link van de productpagina"
+-              persistent-hint
+-              :error-messages="codeDraft === null ? '' : 'Plak de link of het nummer van het product'"
+-              @update:model-value="setCode($event)"
+-            />
+-          </v-col>
+-          <v-col cols="12" sm="6">
+-            <v-text-field
+-              v-bind="amount('ah_inhoud', packSizeError)"
+-              label="Inhoud van de verpakking"
+-              hint="In gram, milliliter of stuks, net als in je recepten"
+-              persistent-hint
+-            />
+-          </v-col>
+-          <v-col v-if="code" cols="12">
+-            <a :href="getAhProductUrl(code)" target="_blank" rel="noopener noreferrer">Bekijk het product bij AH</a>
+-          </v-col>
+-        </v-row>
+-
+-        <v-row v-if="code" dense class="mt-2">
+-          <v-col cols="12" sm="6">
+-            <v-text-field v-bind="amount('ah_prijs')" label="Normale prijs" prefix="€" />
+-          </v-col>
+-          <v-col cols="12" sm="6">
+-            <v-text-field v-bind="amount('ah_bonus_prijs')" label="Bonusprijs per stuk" prefix="€" />
+-          </v-col>
+-          <v-col cols="12" sm="6">
+-            <v-text-field v-bind="text('ah_bonus')" label="Bonusactie" placeholder="1 + 1 gratis" />
+-          </v-col>
+-          <v-col cols="12" sm="6">
+-            <v-text-field v-bind="amount('ah_bonus_vanaf')" label="Bonus vanaf aantal" placeholder="1" />
+-          </v-col>
+-          <v-col cols="12" sm="6">
+-            <v-text-field v-bind="text('ah_bonus_van')" label="Bonus van" type="date" />
+-          </v-col>
+-          <v-col cols="12" sm="6">
+-            <v-text-field v-bind="text('ah_bonus_tot')" label="Bonus tot en met" type="date" :error-messages="untilError" />
+-          </v-col>
+-        </v-row>
+-        <v-switch
+-          v-if="code"
+-          :model-value="own.ah_prijs_zelf === 'ja'"
+-          color="primary"
+-          label="Prijs zelf bijhouden"
+-          hint="Uit: de vrijdagcontrole vult prijs en bonus opnieuw in. Aan: jouw gegevens blijven staan."
+-          persistent-hint
+-          @update:model-value="set('ah_prijs_zelf', $event ? 'ja' : '')"
+-        />
++        <AhPackFields v-model="own" v-model:is-valid="firstValid" :required="others.some(pack => pack.extras.ah_code)" />
++
++        <div v-for="(pack, index) in others" :key="pack.key" class="ah-other-pack mt-4">
++          <v-divider class="mb-3" />
++          <div class="d-flex justify-space-between align-center mb-2">
++            <strong>Andere verpakking</strong>
++            <v-btn variant="text" size="small" @click="removePack(index)">
++              Verwijderen
++            </v-btn>
++          </div>
++          <AhPackFields
++            :model-value="pack.extras"
++            :is-valid="pack.valid"
++            :taken-codes="getTakenCodes(index)"
++            compact
++            @update:model-value="setPack(index, $event)"
++            @update:is-valid="pack.valid = $event"
++          />
++        </div>
++
++        <v-btn v-if="own.ah_code" variant="tonal" size="small" class="mt-4" @click="addPack">
++          Andere verpakking toevoegen
++        </v-btn>
++        <p v-if="others.length" class="text-caption mt-2 mb-0">
++          De boodschappenlijst kiest de goedkoopste combinatie die genoeg is voor je recepten.
++        </p>
+       </template>
+@@ -98,4 +71,6 @@
+ <script setup lang="ts">
+-import { getAhProductUrl, parseProductNumber } from "~/composables/shopping-list-page/use-ah-cart";
+-import { getPlaceText, getToday, parseAmount, withoutAhPrice } from "~/composables/shopping-list-page/use-ah-prices";
++import AhPackFields from "./AhPackFields.vue";
++import { useAhFields } from "~/composables/shopping-list-page/use-ah-fields";
++import { getOtherPacks } from "~/composables/shopping-list-page/use-ah-cart";
++import { getPlaceText } from "~/composables/shopping-list-page/use-ah-prices";
+ 
+@@ -115,25 +90,61 @@ const isValid = defineModel<boolean>("isValid", { default: true });
+ 
+-/** What is typed in an amount field, as long as it isn't a valid amount. */
+-const drafts = ref<Record<string, string>>({});
+-/** What is typed as AH code, as long as it isn't a product number. */
+-const codeDraft = ref<string | null>(null);
+-
+-const own = computed<Extras>(() => extras.value ?? {});
++const own = computed<Extras>({
++  get: () => extras.value ?? {},
++  set: value => extras.value = value,
++});
++const { drafts, set, text, amount } = useAhFields(own);
+ const place = computed(() => onHand.value ? "voorraadkast" : String(own.value.koopplek ?? ""));
+ const shop = computed(() => getPlaceText({ name: "", extras: own.value }));
+-const code = computed(() => String(own.value.ah_code ?? ""));
+ 
+-const packSizeError = computed(() => code.value && !own.value.ah_inhoud ? "Vul de inhoud in" : "");
+-const untilError = computed(() => {
+-  const { ah_bonus, ah_bonus_prijs, ah_bonus_van, ah_bonus_tot } = own.value;
+-  if ((ah_bonus || ah_bonus_prijs) && !ah_bonus_tot) {
+-    return "Vul in tot wanneer de bonus geldt";
++interface OtherPack {
++  key: number;
++  extras: Extras;
++  valid: boolean;
++}
++
++const firstValid = ref(true);
++const others = ref<OtherPack[]>([]);
++let lastKey = 0;
++let saved = "";
++
++function newPack(pack: Extras = {}): OtherPack {
++  return { key: lastKey++, extras: pack, valid: true };
++}
++
++// Another food can be loaded in the same editor. What is typed here is already in the list.
++watch(() => String(own.value.ah_verpakkingen ?? ""), (stored) => {
++  if (stored !== saved) {
++    saved = stored;
++    others.value = getOtherPacks(own.value).map(newPack);
+   }
+-  return ah_bonus_van && ah_bonus_tot && String(ah_bonus_tot) < String(ah_bonus_van) ? "Ligt voor de begindatum" : "";
+-});
++}, { immediate: true });
++
++function savePacks() {
++  const filled = others.value.map(pack => pack.extras).filter(pack => Object.keys(pack).length);
++  saved = filled.length ? JSON.stringify(filled) : "";
++  set("ah_verpakkingen", saved);
++}
++
++function setPack(index: number, pack: Extras) {
++  others.value[index]!.extras = pack;
++  savePacks();
++}
++
++function addPack() {
++  others.value.push(newPack());
++}
+ 
+-watch([drafts, codeDraft, packSizeError, untilError, place, code], () => {
+-  const wrongAh = place.value === "ah" && (codeDraft.value !== null || packSizeError.value || (code.value && untilError.value));
++function removePack(index: number) {
++  others.value.splice(index, 1);
++  savePacks();
++}
++
++function getTakenCodes(index: number): string[] {
++  return [own.value, ...others.value.slice(0, index).map(pack => pack.extras)].map(pack => String(pack.ah_code ?? ""));
++}
++
++watch([drafts, place, firstValid, others], () => {
++  const wrongAh = place.value === "ah" && !(firstValid.value && others.value.every(pack => pack.valid));
+   isValid.value = !Object.keys(drafts.value).length && !wrongAh;
+-}, { immediate: true });
++}, { immediate: true, deep: true });
+ 
+@@ -142,3 +153,2 @@ watch(place, () => {
+   drafts.value = {};
+-  codeDraft.value = null;
+ });
+@@ -156,49 +166,2 @@ function setPlace(value: string) {
+ }
+-
+-function set(key: string, value: string) {
+-  const { [key]: _, ...rest } = own.value;
+-  const next: Extras = value ? { ...rest, [key]: value } : rest;
+-  if (key === "ah_prijs") {
+-    next.ah_prijs_product = code.value;
+-    next.ah_prijs_datum = getToday();
+-  }
+-  extras.value = next;
+-}
+-
+-function setCode(value: string | null) {
+-  const typed = value ?? "";
+-  const number = parseProductNumber(typed);
+-  codeDraft.value = typed.trim() && !number ? typed : null;
+-  if (codeDraft.value === null && (number ?? "") !== code.value) {
+-    const { ah_code: _, ...rest } = withoutAhPrice(own.value);
+-    extras.value = number ? { ...rest, ah_code: number } : rest;
+-  }
+-}
+-
+-function text(key: string) {
+-  return {
+-    "modelValue": String(own.value[key] ?? ""),
+-    "onUpdate:modelValue": (value: string | null) => set(key, value?.trim() ?? ""),
+-  };
+-}
+-
+-function amount(key: string, error = "") {
+-  const draft = drafts.value[key];
+-  return {
+-    "modelValue": draft ?? String(own.value[key] ?? "").replace(".", ","),
+-    "inputmode": "decimal" as const,
+-    "errorMessages": draft === undefined ? error : "Vul een bedrag of getal boven 0 in, zoals 3,49",
+-    "onUpdate:modelValue": (value: string | null) => {
+-      const typed = value ?? "";
+-      const number = parseAmount(typed);
+-      const { [key]: _, ...others } = drafts.value;
+-      if (typed.trim() && !number) {
+-        drafts.value = { ...others, [key]: typed };
+-        return;
+-      }
+-      drafts.value = others;
+-      set(key, number ? String(number) : "");
+-    },
+-  };
+-}
+ </script>
+diff --git a/frontend/app/components/Domain/Recipe/AhRecipeCost.vue b/frontend/app/components/Domain/Recipe/AhRecipeCost.vue
+index 0e1d0ff..9b57ccf 100644
+--- a/frontend/app/components/Domain/Recipe/AhRecipeCost.vue
++++ b/frontend/app/components/Domain/Recipe/AhRecipeCost.vue
+@@ -51,5 +51,10 @@
+           </div>
+-          <div v-if="purchase.bonus" class="text-caption">
+-            {{ purchase.bonus.label }}, t/m {{ formatAhDate(purchase.bonus.until) }}
++          <div v-if="purchase.sizes" class="ah-sizes text-caption">
++            {{ purchase.sizes }}
+           </div>
++          <template v-for="pack in purchase.chosen" :key="pack.code">
++            <div v-if="pack.price?.bonus" class="text-caption">
++              {{ pack.price.bonus.label }}, t/m {{ formatAhDate(pack.price.bonus.until) }}
++            </div>
++          </template>
+         </div>
+diff --git a/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue b/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
+index c38dbdc..ed398fb 100644
+--- a/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
++++ b/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
+@@ -35,4 +35,5 @@
+                 <span class="d-block text-caption">{{ product.items.map(getAmount).join(" + ") }}</span>
++                <span v-if="product.sizes" class="ah-sizes d-block text-caption font-weight-bold">{{ product.sizes }}</span>
+               </span>
+-              <AhAmount v-if="prices.get(product.code)" class="ml-2" v-bind="toAmount(prices.get(product.code)!)" />
++              <AhAmount v-if="product.price" class="ml-2" v-bind="toAmount(product.price)" />
+               <span v-else class="ml-2 text-caption text-no-wrap">nog geen prijs</span>
+@@ -109,4 +110,2 @@ import AhAmount from "~/components/Domain/Recipe/AhAmount.vue";
+ import {
+-  buildAhCartUrl,
+-  buildAhProducts,
+   getItemsFromElsewhere,
+@@ -114,5 +113,4 @@ import {
+   stripUnitHint,
+-  type AhProduct,
+ } from "~/composables/shopping-list-page/use-ah-cart";
+-import { getProductPrice, sumPrices, type PackPrice } from "~/composables/shopping-list-page/use-ah-prices";
++import { buildAhCartUrl, buildAhProducts, sumPrices, type AhProduct, type PackPrice } from "~/composables/shopping-list-page/use-ah-prices";
+ import type { ShoppingListItemOut } from "~/lib/api/types/household";
+@@ -132,4 +130,3 @@ const products = computed(() => buildAhProducts(props.items));
+ const selectedProducts = computed(() => snapshot.value.filter(({ code }) => selectedCodes.value.includes(code)));
+-const prices = computed(() => new Map(snapshot.value.map(product => [product.code, getProductPrice(product)])));
+-const total = computed(() => sumPrices(selectedProducts.value.map(({ code }) => prices.value.get(code) ?? null)));
++const total = computed(() => sumPrices(selectedProducts.value.map(({ price }) => price)));
+ const cartUrl = computed(() => buildAhCartUrl(selectedProducts.value));
+diff --git a/frontend/app/components/Domain/ShoppingList/ShoppingListItem.vue b/frontend/app/components/Domain/ShoppingList/ShoppingListItem.vue
+index e647951..e0b5637 100644
+--- a/frontend/app/components/Domain/ShoppingList/ShoppingListItem.vue
++++ b/frontend/app/components/Domain/ShoppingList/ShoppingListItem.vue
+@@ -42,2 +42,3 @@
+                 </template>
++                <span v-if="price !== 'included' && price.sizes" class="ah-sizes opacity-70 d-block text-wrap">{{ price.sizes }}</span>
+               </div>
+@@ -47,2 +48,3 @@
+         <v-col v-if="price && !$vuetify.display.xs" cols="auto" class="ah-item-price flex-shrink-0 text-body-2 ml-2">
++          <span v-if="price !== 'included' && price.sizes" class="ah-sizes opacity-70 mr-2">{{ price.sizes }}</span>
+           <AhAmount v-if="price !== 'included'" :price="price.total" :bonus-price="price.bonusTotal" />
+@@ -180,3 +182,3 @@ import type { IngredientUnitOut, IngredientFoodOut, RecipeSummary } from "~/lib/
+ import { useIngredientTextParser } from "~/composables/recipes";
+-import type { PackPrice } from "~/composables/shopping-list-page/use-ah-prices";
++import type { LinePrice } from "~/composables/shopping-list-page/use-ah-prices";
+ 
+@@ -207,3 +209,3 @@ const props = defineProps({
+   price: {
+-    type: [Object, String] as PropType<PackPrice | "included">,
++    type: [Object, String] as PropType<LinePrice | "included">,
+     default: undefined,
+diff --git a/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts b/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts
+index ee9b196..2b4efb7 100644
+--- a/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts
++++ b/frontend/app/composables/shopping-list-page/__tests__/use-ah-cart.test.ts
+@@ -3,3 +3,4 @@ import type { ShoppingListItemOut } from "~/lib/api/types/household";
+ import { makeIngredientFood, makeShoppingListItem } from "~/tests/factories";
+-import { buildAhCartUrl, buildAhProducts, getItemsFromElsewhere, getItemsWithoutAhCode, parseAhCode, parseProductNumber } from "../use-ah-cart";
++import { buildAhCartUrl, buildAhProducts } from "../use-ah-prices";
++import { getItemsFromElsewhere, getItemsWithoutAhCode, parseAhCode, parseProductNumber } from "../use-ah-cart";
+ 
+diff --git a/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts b/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
+index e7cbe01..7e2fc2a 100644
+--- a/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
++++ b/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
+@@ -4,3 +4,3 @@ import type { ShoppingListItemOut } from "~/lib/api/types/household";
+ import { makeIngredientFood, makeShoppingListItem } from "~/tests/factories";
+-import { formatAhDate, getAhPrice, getAhRecipeCost, getFixedPrice, getListPrices, getPortionPrice, getToday, parseAmount, toEditableFood } from "../use-ah-prices";
++import { buildAhCartUrl, buildAhProducts, choosePacks, formatAhDate, getAhPacks, getAhPrice, getAhRecipeCost, getFixedPrice, getListPrices, getPortionPrice, getToday, parseAmount, toEditableFood } from "../use-ah-prices";
+ import { getAhCode, getFoodPlace, withCupboard } from "../use-ah-cart";
+@@ -263,4 +263,4 @@ describe("getListPrices", () => {
+     const prices = getListPrices([item("a", ricotta, 150, "gram"), item("b", carpaccio, 1, "pak")], TODAY);
+-    expect(prices.items.get("a")).toEqual({ total: 2.98, bonusTotal: 2.98 });
+-    expect(prices.items.get("b")).toEqual({ total: 3.8, bonusTotal: 3.4 });
++    expect(prices.items.get("a")).toEqual({ total: 2.98, bonusTotal: 2.98, sizes: "" });
++    expect(prices.items.get("b")).toEqual({ total: 3.8, bonusTotal: 3.4, sizes: "" });
+     expect(prices.ah.total).toBeCloseTo(6.78);
+@@ -295 +295,72 @@ describe("getListPrices", () => {
+ });
++
++describe("foods in more than one pack size", () => {
++  const pack = (code: string, size: string, price?: string, extras = {}) => (
++    { ah_code: code, ah_inhoud: size, ...(price && { ah_prijs: price, ah_prijs_product: code, ah_prijs_datum: TODAY }), ...extras }
++  );
++  const sizes = (...packs: ReturnType<typeof pack>[]) => makeIngredientFood({
++    id: "champignons",
++    name: "Kastanjechampignons (per gram)",
++    extras: { koopplek: "ah", ...packs[0], ah_verpakkingen: JSON.stringify(packs.slice(1)) },
++  });
++  const mushrooms = sizes(pack("41203", "250", "1.95"), pack("394814", "400", "2.49"));
++  const buy = (of: ReturnType<typeof sizes>, amount: number) =>
++    choosePacks(getAhPacks(of, TODAY), amount).map(({ count, size }) => [count, size]);
++
++  test("picks the cheapest packs that are enough", () => {
++    expect(buy(mushrooms, 250)).toEqual([[1, 250]]);
++    expect(buy(mushrooms, 300)).toEqual([[1, 400]]);
++    expect(buy(mushrooms, 500)).toEqual([[2, 250]]);
++    expect(buy(mushrooms, 600)).toEqual([[1, 400], [1, 250]]);
++    expect(buy(mushrooms, 800)).toEqual([[2, 400]]);
++    expect(buy(mushrooms, 0)).toEqual([[1, 250]]);
++  });
++
++  test("is never beaten by another combination", () => {
++    const three = sizes(pack("1", "200", "1.89"), pack("2", "450", "2.19"), pack("3", "600", "2.89", bonus("2.10", "2")));
++    const packs = getAhPacks(three, TODAY);
++    for (let amount = 50; amount <= 2500; amount += 50) {
++      const chosen = choosePacks(packs, amount);
++      const paid = chosen.reduce((sum, { bonusTotal }) => sum + bonusTotal, 0);
++      expect(chosen.reduce((sum, { count, size }) => sum + count * size, 0)).toBeGreaterThanOrEqual(amount);
++      for (const { size, price } of packs) {
++        const count = Math.ceil(amount / size);
++        const pairs = price!.bonus ? Math.floor(count / 2) * 2 : 0;
++        expect(paid).toBeLessThanOrEqual(pairs * 2.10 + (count - pairs) * price!.price + 1e-9);
++      }
++    }
++  });
++
++  test("leaves the least over at the same price", () => {
++    expect(buy(sizes(pack("1", "500", "2.00"), pack("2", "400", "2.00")), 300)).toEqual([[1, 400]]);
++  });
++
++  test("a bonus can make another size cheaper", () => {
++    expect(buy(sizes(pack("1", "250", "1.95", bonus("1.00", "1")), pack("2", "400", "2.49")), 300)).toEqual([[2, 250]]);
++  });
++
++  test("skips sizes without a price, unless none has one", () => {
++    expect(buy(sizes(pack("1", "250", "1.95"), pack("2", "400")), 300)).toEqual([[2, 250]]);
++    expect(buy(sizes(pack("1", "250"), pack("2", "400")), 300)).toEqual([[2, 250]]);
++  });
++
++  test("ignores broken and double packs", () => {
++    for (const stored of ["x", "{}", "[null, 1, {}]", "[{\"ah_code\":\"41203\",\"ah_inhoud\":\"9\"}]"]) {
++      const broken = makeIngredientFood({ extras: { koopplek: "ah", ah_code: "41203", ah_inhoud: "250", ah_verpakkingen: stored } });
++      expect(getAhPacks(broken, TODAY).map(({ code }) => code)).toEqual(["41203"]);
++    }
++  });
++
++  test("fills the list, the cart and the recipe with the same packs", () => {
++    const items = [300, 300].map((quantity, i) => makeShoppingListItem({ id: `${i}`, quantity, checked: false, food: mushrooms, unit: { id: "g", name: "gram" } as ShoppingListItemOut["unit"] }));
++    const [product] = buildAhProducts(items, TODAY);
++    expect(product).toMatchObject({ code: "41203", packs: 2, sizes: "1× 400 gram + 1× 250 gram" });
++    expect(buildAhCartUrl([product!])).toMatch(/\?p=394814:1&p=41203:1$/);
++    expect(getListPrices(items, TODAY).ah.total).toBeCloseTo(4.44);
++
++    const cost = getAhRecipeCost([line(mushrooms, 600, "gram")], 1, TODAY);
++    expect(cost.checkout).toBeCloseTo(4.44);
++    expect(cost.used).toBeCloseTo(4.44 * 600 / 650);
++    expect(getAhRecipeCost([line(mushrooms, 150, "gram")], 2, TODAY).checkout).toBeCloseTo(2.49);
++  });
++});
+diff --git a/frontend/app/composables/shopping-list-page/use-ah-cart.ts b/frontend/app/composables/shopping-list-page/use-ah-cart.ts
+index 7b8cd8f..c298554 100644
+--- a/frontend/app/composables/shopping-list-page/use-ah-cart.ts
++++ b/frontend/app/composables/shopping-list-page/use-ah-cart.ts
+@@ -3,4 +3,2 @@ import type { IngredientFoodCreate, IngredientFoodOut, RecipeIngredient } from "
+ 
+-const AH_CART_URL = "https://www.ah.nl/mijnlijst/add-multiple";
+-
+ /** Matches a food description such as "AH:164358:1000" (product number and pack size). */
+@@ -49,10 +47,2 @@ export interface AhCode {
+ 
+-export interface AhProduct {
+-  code: string;
+-  name: string;
+-  packs: number;
+-  preselected: boolean;
+-  items: ShoppingListItemOut[];
+-}
+-
+ export function parseAhCode(description: string | null | undefined): AhCode | null {
+@@ -111,2 +101,16 @@ export function getAhCode(food: Food | null | undefined): AhCode | null {
+ 
++/**
++ * The other pack sizes of a food at AH, each with the same fields as the food itself has for its first one.
++ * Extras only hold text, so they are stored as JSON.
++ */
++export function getOtherPacks(extras: Record<string, unknown> | null | undefined): Record<string, unknown>[] {
++  try {
++    const packs = JSON.parse(String(extras?.ah_verpakkingen ?? "[]"));
++    return Array.isArray(packs) ? packs.filter(pack => pack && typeof pack === "object") : [];
++  }
++  catch {
++    return [];
++  }
++}
++
+ /** Food names can end in a hint such as "(per gram)", which only helps when a recipe is written. */
+@@ -141,26 +145,2 @@ export function toWholePacks(share: number): number {
+ 
+-/** Groups the unchecked items by AH product and works out how many packs each one needs. */
+-export function buildAhProducts(items: ShoppingListItemOut[]): AhProduct[] {
+-  const products = new Map<string, AhProduct & { share: number }>();
+-
+-  for (const item of items) {
+-    const ah = item.checked ? null : getAhCode(item.food);
+-    if (!ah) {
+-      continue;
+-    }
+-
+-    const product = products.get(ah.code)
+-      ?? { code: ah.code, name: item.food?.name ?? item.display, packs: 1, preselected: false, items: [], share: 0 };
+-    const share = getPackShare(item, ah.packSize);
+-
+-    product.items.push(item);
+-    product.share += share ?? 0;
+-    product.preselected ||= share !== null;
+-    product.packs = toWholePacks(product.share);
+-    products.set(ah.code, product);
+-  }
+-
+-  return Array.from(products.values(), ({ share: _, ...product }) => product);
+-}
+-
+ function isFromElsewhere(item: ShoppingListItemOut): boolean {
+@@ -177,6 +157,2 @@ export function getItemsFromElsewhere(items: ShoppingListItemOut[]): ShoppingLis
+ 
+-export function buildAhCartUrl(products: AhProduct[]): string {
+-  return `${AH_CART_URL}?${products.map(({ code, packs }) => `p=${code}:${packs}`).join("&")}`;
+-}
+-
+ export function getAhProductUrl(code: string): string {
+diff --git a/frontend/app/composables/shopping-list-page/use-ah-fields.ts b/frontend/app/composables/shopping-list-page/use-ah-fields.ts
+new file mode 100644
+index 0000000..9513e8e
+--- /dev/null
++++ b/frontend/app/composables/shopping-list-page/use-ah-fields.ts
+@@ -0,0 +1,49 @@
++import type { Ref } from "vue";
++import { getToday, parseAmount } from "./use-ah-prices";
++
++type Extras = Record<string, unknown>;
++
++/** Text fields that edit values in the extras of a food. */
++export function useAhFields(own: Ref<Extras>) {
++  /** What is typed in an amount field, as long as it isn't a valid amount. */
++  const drafts = ref<Record<string, string>>({});
++
++  function set(key: string, value: string) {
++    const { [key]: _, ...rest } = own.value;
++    const next: Extras = value ? { ...rest, [key]: value } : rest;
++    if (key === "ah_prijs") {
++      next.ah_prijs_product = String(own.value.ah_code ?? "");
++      next.ah_prijs_datum = getToday();
++    }
++    own.value = next;
++  }
++
++  function text(key: string) {
++    return {
++      "modelValue": String(own.value[key] ?? ""),
++      "onUpdate:modelValue": (value: string | null) => set(key, value?.trim() ?? ""),
++    };
++  }
++
++  function amount(key: string, error = "") {
++    const draft = drafts.value[key];
++    return {
++      "modelValue": draft ?? String(own.value[key] ?? "").replace(".", ","),
++      "inputmode": "decimal" as const,
++      "errorMessages": draft === undefined ? error : "Vul een bedrag of getal boven 0 in, zoals 3,49",
++      "onUpdate:modelValue": (value: string | null) => {
++        const typed = value ?? "";
++        const number = parseAmount(typed);
++        const { [key]: _, ...others } = drafts.value;
++        if (typed.trim() && !number) {
++          drafts.value = { ...others, [key]: typed };
++          return;
++        }
++        drafts.value = others;
++        set(key, number ? String(number) : "");
++      },
++    };
++  }
++
++  return { drafts, set, text, amount };
++}
+diff --git a/frontend/app/composables/shopping-list-page/use-ah-prices.ts b/frontend/app/composables/shopping-list-page/use-ah-prices.ts
+index d13d186..acb1740 100644
+--- a/frontend/app/composables/shopping-list-page/use-ah-prices.ts
++++ b/frontend/app/composables/shopping-list-page/use-ah-prices.ts
+@@ -2,3 +2,15 @@ import type { ShoppingListItemOut } from "~/lib/api/types/household";
+ import type { IngredientFoodCreate, IngredientFoodOut, RecipeIngredient } from "~/lib/api/types/recipe";
+-import { buildAhProducts, getAhCode, getFoodPlace, getPackShare, getSpoonSize, getUnitName, toNumber, toWholePacks, type AhProduct, type FoodPlace } from "./use-ah-cart";
++import {
++  getAhCode,
++  getFoodPlace,
++  getOtherPacks,
++  getPackShare,
++  getSpoonSize,
++  getUnitName,
++  toNumber,
++  toWholePacks,
++  type FoodPlace,
++} from "./use-ah-cart";
++
++const AH_CART_URL = "https://www.ah.nl/mijnlijst/add-multiple";
+ 
+@@ -27,2 +39,32 @@ export interface FixedPrice {
+ 
++/** One size in which a food is sold. */
++export interface Pack {
++  code: string;
++  size: number;
++  price: AhPrice | null;
++}
++
++export interface PackPrice {
++  total: number;
++  bonusTotal: number;
++}
++
++export interface ChosenPack extends Pack, PackPrice {
++  count: number;
++}
++
++export interface AhProduct {
++  /** The first product number of the food, which stands for all its pack sizes. */
++  code: string;
++  name: string;
++  packs: number;
++  chosen: ChosenPack[];
++  /** Null when there is no price yet. */
++  price: PackPrice | null;
++  /** Which sizes to buy, for a food that is sold in more than one. Otherwise empty. */
++  sizes: string;
++  preselected: boolean;
++  items: ShoppingListItemOut[];
++}
++
+ export type AhSkipReason = "code" | "pantry" | "price" | "quantity" | "unit";
+@@ -40,3 +82,3 @@ export interface AhCostLine {
+ 
+-export interface AhPurchase {
++export interface AhPurchase extends PackPrice {
+   key: string;
+@@ -46,6 +88,4 @@ export interface AhPurchase {
+   packs: number;
+-  price: number;
+-  total: number;
+-  bonusTotal: number;
+-  bonus: AhBonus | null;
++  chosen: ChosenPack[];
++  sizes: string;
+ }
+@@ -112,2 +152,17 @@ export function getAhPrice(food: Food | null | undefined, today = getToday()): A
+ 
++/** Every size in which AH sells a food. The first one is the size that a recipe means with "1 pak". */
++export function getAhPacks(food: Food | null | undefined, today = getToday()): Pack[] {
++  const first = getAhCode(food);
++  if (!food || !first) {
++    return [];
++  }
++
++  const others = getOtherPacks(food.extras).map(extras => ({ ...food, extras: { ...extras, koopplek: "ah" } }));
++  const packs = [food, ...others].flatMap((pack): Pack[] => {
++    const ah = getAhCode(pack);
++    return ah ? [{ code: ah.code, size: ah.packSize, price: getAhPrice(pack, today) }] : [];
++  });
++  return packs.filter(({ code }, index) => packs.findIndex(pack => pack.code === code) === index);
++}
++
+ /** Reads the price of a food that is bought in another shop. */
+@@ -143,6 +198,117 @@ function getBonusTotal(packs: number, { price, bonus }: AhPrice): number {
+ 
++function takePacks(pack: Pack, count: number): ChosenPack {
++  return {
++    ...pack,
++    count,
++    total: count * (pack.price?.price ?? 0),
++    bonusTotal: pack.price ? getBonusTotal(count, pack.price) : 0,
++  };
++}
++
++/** Adds up what is paid for several products. */
++export function sumPrices(prices: (PackPrice | null)[]): PackPrice {
++  return prices.reduce<PackPrice>((sum, price) => ({
++    total: sum.total + (price?.total ?? 0),
++    bonusTotal: sum.bonusTotal + (price?.bonusTotal ?? 0),
++  }), { total: 0, bonusTotal: 0 });
++}
++
++function getTotalSize(chosen: ChosenPack[]): number {
++  return chosen.reduce((sum, { size, count }) => sum + size * count, 0);
++}
++
++/**
++ * The cheapest packs that hold at least the amount, after discount. With the same price, the least is left over.
++ * Sizes without a price can't be compared, so they are only used when no size has one.
++ */
++export function choosePacks(packs: Pack[], amount: number): ChosenPack[] {
++  const priced = packs.filter(pack => pack.price);
++  const options = (priced.length ? priced : packs.slice(0, 1)).toSorted((a, b) => b.size - a.size);
++  if (amount <= 0) {
++    return packs.slice(0, 1).map(pack => takePacks(pack, 1));
++  }
++
++  let best: { chosen: ChosenPack[]; paid: number; size: number } | null = null;
++  const tryPacks = (index: number, left: number, chosen: ChosenPack[]) => {
++    const pack = options[index];
++    const needed = pack ? Math.max(0, Math.ceil(Number((left / pack.size).toFixed(6)))) : 0;
++    if (!pack || !needed) {
++      const paid = Number(sumPrices(chosen).bonusTotal.toFixed(4));
++      const size = getTotalSize(chosen);
++      if (!needed && left <= 1e-6 * amount && (!best || paid < best.paid || (paid === best.paid && size < best.size))) {
++        best = { chosen, paid, size };
++      }
++      return;
++    }
++
++    // The smallest size has to cover what is left
++    for (let count = index === options.length - 1 ? needed : 0; count <= needed; count++) {
++      tryPacks(index + 1, left - count * pack.size, count ? [...chosen, takePacks(pack, count)] : chosen);
++    }
++  };
++  tryPacks(0, amount, []);
++  return (best as { chosen: ChosenPack[] } | null)?.chosen ?? [];
++}
++
++/** The pack size with the unit that the food name mentions, such as "400 gram". */
++export function getSizeText(name: string, size: number): string {
++  const unit = name.match(UNIT_HINT_PATTERN)?.[1]?.trim().toLowerCase() ?? "";
++  const amount = String(size).replace(".", ",");
++  return MEASURE_UNITS.has(unit) ? `${amount} ${unit}` : `inhoud ${amount}`;
++}
++
++function getSizesText(name: string, packs: Pack[], chosen: ChosenPack[]): string {
++  return packs.length > 1 ? chosen.map(({ count, size }) => `${count}× ${getSizeText(name, size)}`).join(" + ") : "";
++}
++
++/** Groups the unchecked items by AH product and works out which packs each one needs. */
++export function buildAhProducts(items: ShoppingListItemOut[], today = getToday()): AhProduct[] {
++  const products = new Map<string, { name: string; packs: Pack[]; amount: number; preselected: boolean; items: ShoppingListItemOut[] }>();
++
++  for (const item of items) {
++    const ah = item.checked ? null : getAhCode(item.food);
++    if (!ah) {
++      continue;
++    }
++
++    const packs = getAhPacks(item.food, today);
++    const product = products.get(ah.code)
++      ?? { name: item.food?.name ?? item.display, packs, amount: 0, preselected: false, items: [] };
++    const share = getPackShare(item, ah.packSize);
++
++    product.items.push(item);
++    product.amount += (share ?? 0) * ah.packSize;
++    product.preselected ||= share !== null;
++    products.set(ah.code, product);
++  }
++
++  return Array.from(products, ([code, { name, packs, amount, preselected, items }]) => {
++    const chosen = choosePacks(packs, amount);
++    return {
++      code,
++      name,
++      packs: chosen.reduce((sum, { count }) => sum + count, 0),
++      chosen,
++      price: chosen.every(pack => pack.price) ? sumPrices(chosen) : null,
++      sizes: getSizesText(name, packs, chosen),
++      preselected,
++      items,
++    };
++  });
++}
++
++/** Fills the AH cart. Two foods can share a pack, and that has to be one entry in the link. */
++export function buildAhCartUrl(products: AhProduct[]): string {
++  const counts = new Map<string, number>();
++  for (const { code, count } of products.flatMap(product => product.chosen)) {
++    counts.set(code, (counts.get(code) ?? 0) + count);
++  }
++  return `${AH_CART_URL}?${Array.from(counts, ([code, count]) => `p=${code}:${count}`).join("&")}`;
++}
++
+ /** Works out what a recipe uses and what the whole packs for it cost. */
+ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, today = getToday()): AhRecipeCost {
+-  const products = new Map<string, { name: string; share: number; price: AhPrice; elsewhere: boolean }>();
+-  const dates: string[] = [];
++  const products = new Map<string, { name: string; amount: number; packs: Pack[]; elsewhere: boolean }>();
++  // What every counted line uses, in the unit of the pack size
++  const amounts = new Map<AhCostLine, { key: string; amount: number; packs: Pack[] }>();
+ 
+@@ -168,4 +334,6 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+ 
+-    const price = fixed ? { price: fixed.price, measuredOn: "", bonus: null } : getAhPrice(ingredient.food, today);
+-    if (!price) {
++    const packs = fixed
++      ? [{ code: "", size: fixed.packSize, price: { price: fixed.price, measuredOn: "", bonus: null } }]
++      : getAhPacks(ingredient.food, today);
++    if (!packs.some(pack => pack.price)) {
+       return skip("price");
+@@ -185,8 +353,8 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+ 
+-    dates.push(price.measuredOn);
++    const key = ah?.code ?? `elders-${ingredient.food!.name}`;
++    const amount = scale * (packShare === null ? ingredient.quantity * spoonSize! : packShare * packSize);
+     if (packShare !== null) {
+       // Spoons don't count here: those products are usually still in the cupboard
+-      const key = ah?.code ?? `elders-${ingredient.food!.name}`;
+-      const product = products.get(key) ?? { name: ingredient.food!.name, share: 0, price, elsewhere: !ah };
+-      product.share += packShare * scale;
++      const product = products.get(key) ?? { name: ingredient.food!.name, amount: 0, packs, elsewhere: !ah };
++      product.amount += amount;
+       products.set(key, product);
+@@ -194,9 +362,9 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+ 
+-    const share = packShare ?? (ingredient.quantity * spoonSize!) / packSize;
+-    const used = share * scale * price.price;
+-    return { ingredient, place, used, usedWithBonus: used, estimated: packShare === null, skipped: null };
++    const line = { ingredient, place, used: 0, usedWithBonus: 0, estimated: packShare === null, skipped: null };
++    amounts.set(line, { key, amount, packs });
++    return line;
+   });
+ 
+-  const purchases = Array.from(products, ([key, { name, share, price, elsewhere }]): AhPurchase => {
+-    const packs = toWholePacks(share);
++  const purchases = Array.from(products, ([key, { name, amount, packs, elsewhere }]): AhPurchase => {
++    const chosen = choosePacks(packs, amount);
+     return {
+@@ -205,7 +373,6 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+       name,
+-      packs,
+-      price: price.price,
+-      total: packs * price.price,
+-      bonusTotal: getBonusTotal(packs, price),
+-      bonus: price.bonus,
++      packs: chosen.reduce((sum, { count }) => sum + count, 0),
++      chosen,
++      sizes: getSizesText(name, packs, chosen),
++      ...sumPrices(chosen),
+     };
+@@ -214,9 +381,12 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+   const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+-  // What a pack costs on average with the discount, so the recipe pays for its share of it
++  const dates: string[] = [];
++  // A line pays for its share of the packs that are bought, with the discount on those
+   const purchaseByKey = new Map(purchases.map(purchase => [purchase.key, purchase]));
+-  for (const line of lines) {
+-    const purchase = purchaseByKey.get(getAhCode(line.ingredient.food)?.code ?? "");
+-    if (line.used !== null && purchase?.total) {
+-      line.usedWithBonus = line.used * purchase.bonusTotal / purchase.total;
+-    }
++  for (const [line, { key, amount, packs }] of amounts) {
++    const purchase = purchaseByKey.get(key);
++    const chosen = purchase?.chosen ?? packs.filter(pack => pack.price).slice(0, 1).map(pack => ({ ...takePacks(pack, 1), bonusTotal: pack.price!.price }));
++    const { total, bonusTotal } = sumPrices(chosen);
++    line.used = amount * total / getTotalSize(chosen);
++    line.usedWithBonus = amount * bonusTotal / getTotalSize(chosen);
++    dates.push(...chosen.map(pack => pack.price?.measuredOn ?? ""));
+   }
+@@ -261,5 +431,5 @@ export function getPortionPrice(ingredients: RecipeIngredient[], servings?: numb
+ 
+-export interface PackPrice {
+-  total: number;
+-  bonusTotal: number;
++/** What one line of a shopping list costs, and which sizes that buys when there is a choice. */
++export interface LinePrice extends PackPrice {
++  sizes: string;
+ }
+@@ -268,3 +438,3 @@ export interface ListPrices {
+   /** What a line costs, by item id. "included" when another line already pays for the same product. */
+-  items: Map<string, PackPrice | "included">;
++  items: Map<string, LinePrice | "included">;
+   ah: PackPrice;
+@@ -275,16 +445,2 @@ export interface ListPrices {
+ 
+-/** What the whole packs of a product cost, or null without a known price. */
+-export function getProductPrice(product: AhProduct, today = getToday()): PackPrice | null {
+-  const price = getAhPrice(product.items[0]?.food, today);
+-  return price && { total: product.packs * price.price, bonusTotal: getBonusTotal(product.packs, price) };
+-}
+-
+-/** Adds up what is paid for several products. */
+-export function sumPrices(prices: (PackPrice | null)[]): PackPrice {
+-  return prices.reduce<PackPrice>((sum, price) => ({
+-    total: sum.total + (price?.total ?? 0),
+-    bonusTotal: sum.bonusTotal + (price?.bonusTotal ?? 0),
+-  }), { total: 0, bonusTotal: 0 });
+-}
+-
+ /** What the unchecked items of a shopping list cost, in whole packs like the AH cart. */
+@@ -294,4 +450,4 @@ export function getListPrices(items: ShoppingListItemOut[], today = getToday()):
+ 
+-  for (const product of buildAhProducts(items)) {
+-    const price = product.preselected ? getProductPrice(product, today) : null;
++  for (const product of buildAhProducts(items, today)) {
++    const price = product.preselected && product.price ? { ...product.price, sizes: product.sizes } : null;
+     if (price) {
+@@ -310,3 +466,3 @@ export function getListPrices(items: ShoppingListItemOut[], today = getToday()):
+       elsewhere += total;
+-      prices.set(item.id, { total, bonusTotal: total });
++      prices.set(item.id, { total, bonusTotal: total, sizes: "" });
+     }
