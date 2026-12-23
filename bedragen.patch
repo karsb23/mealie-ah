@@ -1,0 +1,541 @@
+diff --git a/frontend/app/components/Domain/Recipe/AhPortionPrice.vue b/frontend/app/components/Domain/Recipe/AhPortionPrice.vue
+new file mode 100644
+index 0000000..3fdac06
+--- /dev/null
++++ b/frontend/app/components/Domain/Recipe/AhPortionPrice.vue
+@@ -0,0 +1,48 @@
++<template>
++  <div class="ah-portion-price text-body-2 text-no-wrap" :title="price?.incomplete ? 'Nog niet van alle ingrediënten is een prijs bekend' : undefined">
++    <template v-if="price">
++      {{ price.incomplete ? "vanaf " : "" }}<AhAmount :price="price.amount" :bonus-price="price.bonusAmount" />
++      <span class="opacity-70">{{ price.perPortion ? " per portie" : " hele recept" }}</span>
++    </template>
++  </div>
++</template>
++
++<script setup lang="ts">
++import AhAmount from "./AhAmount.vue";
++import { useUserApi } from "~/composables/api";
++import { withCupboard } from "~/composables/shopping-list-page/use-ah-cart";
++import { getPortionPrice } from "~/composables/shopping-list-page/use-ah-prices";
++import type { Recipe } from "~/lib/api/types/recipe";
++
++const props = defineProps<{ slug: string }>();
++
++const api = useUserApi();
++const auth = useMealieAuth();
++const recipe = ref<Recipe | null>(null);
++
++// The overview only gets a summary of each recipe, without the ingredients
++watch(() => props.slug, async (slug) => {
++  recipe.value = null;
++  const { data } = await api.recipes.getOne(slug);
++  if (slug === props.slug) {
++    recipe.value = data;
++  }
++}, { immediate: true });
++
++const price = computed(() => {
++  const ingredients = (recipe.value?.recipeIngredient ?? []).map(ingredient => ({
++    ...ingredient,
++    food: ingredient.food && withCupboard(ingredient.food, auth.user.value?.householdSlug),
++  }));
++  // The same number that the recipe page shows as its servings
++  return getPortionPrice(ingredients, recipe.value?.recipeServings || recipe.value?.recipeYieldQuantity);
++});
++</script>
++
++<style scoped>
++.ah-portion-price {
++  /* Keeps the card the same height while the price is loading */
++  height: 1.5rem;
++  line-height: 1.5rem;
++}
++</style>
+diff --git a/frontend/app/components/Domain/Recipe/RecipeCard.vue b/frontend/app/components/Domain/Recipe/RecipeCard.vue
+index 7b3d71c..153ecc0 100644
+--- a/frontend/app/components/Domain/Recipe/RecipeCard.vue
++++ b/frontend/app/components/Domain/Recipe/RecipeCard.vue
+@@ -40,6 +40,8 @@
+           {{ name }}
+         </v-card-title>
+ 
++        <AhPortionPrice v-if="showPrice && isOwnGroup && showRecipeContent" :slug="slug" class="px-4" />
++
+         <div class="recipe-card-footer">
+           <RecipeChips
+             v-if="tags.length > 0"
+@@ -101,6 +103,7 @@
+ </template>
+ 
+ <script setup lang="ts">
++import AhPortionPrice from "./AhPortionPrice.vue";
+ import RecipeFavoriteBadge from "./RecipeFavoriteBadge.vue";
+ import RecipeChips, { type UrlPrefixParam } from "./RecipeChips.vue";
+ import RecipeContextMenu from "./RecipeContextMenu/RecipeContextMenu.vue";
+@@ -119,6 +122,7 @@ interface Props {
+   tags?: Array<any>;
+   recipeId: string;
+   imageHeight?: number;
++  showPrice?: boolean;
+ }
+ const props = withDefaults(defineProps<Props>(), {
+   description: null,
+@@ -127,6 +131,7 @@ const props = withDefaults(defineProps<Props>(), {
+   image: undefined,
+   tags: () => [],
+   imageHeight: 200,
++  showPrice: false,
+ });
+ 
+ defineEmits<{
+diff --git a/frontend/app/components/Domain/Recipe/RecipeCardMobile.vue b/frontend/app/components/Domain/Recipe/RecipeCardMobile.vue
+index 3550808..44d0dca 100644
+--- a/frontend/app/components/Domain/Recipe/RecipeCardMobile.vue
++++ b/frontend/app/components/Domain/Recipe/RecipeCardMobile.vue
+@@ -67,6 +67,7 @@
+               class="d-flex flex-nowrap justify-start ma-0 pt-2 pb-0"
+               style="overflow-x: hidden; overflow-y: hidden; white-space: nowrap; min-height: 38px;"
+             >
++              <AhPortionPrice v-if="showPrice && isOwnGroup && showRecipeContent" :slug="slug" class="mr-3" />
+               <RecipeChips
+                 :truncate="true"
+                 :items="tags"
+@@ -134,6 +135,7 @@
+ 
+ <script setup lang="ts">
+ import { useLoggedInState } from "~/composables/use-logged-in-state";
++import AhPortionPrice from "./AhPortionPrice.vue";
+ import RecipeCardImage from "./RecipeCardImage.vue";
+ import RecipeCardRating from "./RecipeCardRating.vue";
+ import RecipeChips, { type UrlPrefixParam } from "./RecipeChips.vue";
+@@ -157,6 +159,7 @@ interface Props {
+   contextMenuAppendItems?: ContextMenuItem[];
+   contextMenuLeadingItems?: ContextMenuItem[];
+   scale?: number;
++  showPrice?: boolean;
+ }
+ const props = withDefaults(defineProps<Props>(), {
+   rating: 0,
+@@ -167,6 +170,7 @@ const props = withDefaults(defineProps<Props>(), {
+   height: 150,
+   disableHighlight: false,
+   scale: 1,
++  showPrice: false,
+ });
+ 
+ defineEmits<{
+diff --git a/frontend/app/components/Domain/Recipe/RecipeCardSection.vue b/frontend/app/components/Domain/Recipe/RecipeCardSection.vue
+index 5b0ed10..6efaa27 100644
+--- a/frontend/app/components/Domain/Recipe/RecipeCardSection.vue
++++ b/frontend/app/components/Domain/Recipe/RecipeCardSection.vue
+@@ -132,6 +132,7 @@
+               :image="recipe.image!"
+               :tags="recipe.tags"
+               :recipe-id="recipe.id"
++              show-price
+               @item-selected="(item, urlPrefix) => emit('itemSelected', item, urlPrefix)"
+             />
+           </v-col>
+@@ -157,6 +158,7 @@
+               :image="recipe.image!"
+               :tags="recipe.tags"
+               :recipe-id="recipe.id"
++              show-price
+               @item-selected="(item, urlPrefix) => emit('itemSelected', item, urlPrefix)"
+             />
+           </v-col>
+diff --git a/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue b/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
+index 9331e32..c38dbdc 100644
+--- a/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
++++ b/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
+@@ -30,13 +30,20 @@
+           >
+             <template #label>
+               <span class="font-weight-bold mr-2">{{ product.packs }}×</span>
+-              <span>
++              <span class="flex-grow-1">
+                 {{ stripUnitHint(product.name) }}
+                 <span class="d-block text-caption">{{ product.items.map(getAmount).join(" + ") }}</span>
+               </span>
++              <AhAmount v-if="prices.get(product.code)" class="ml-2" v-bind="toAmount(prices.get(product.code)!)" />
++              <span v-else class="ml-2 text-caption text-no-wrap">nog geen prijs</span>
+             </template>
+           </v-checkbox>
+ 
++          <div class="ah-cart-total d-flex justify-space-between align-baseline text-h6 mt-2">
++            <span>Totaal</span>
++            <AhAmount class="font-weight-bold" v-bind="toAmount(total)" />
++          </div>
++
+           <div v-if="withoutCode.length" class="mt-4">
+             <div class="font-weight-bold">
+               Zelf toevoegen (geen AH-code)
+@@ -98,6 +105,7 @@
+ </template>
+ 
+ <script setup lang="ts">
++import AhAmount from "~/components/Domain/Recipe/AhAmount.vue";
+ import {
+   buildAhCartUrl,
+   buildAhProducts,
+@@ -106,6 +114,7 @@ import {
+   stripUnitHint,
+   type AhProduct,
+ } from "~/composables/shopping-list-page/use-ah-cart";
++import { getProductPrice, sumPrices, type PackPrice } from "~/composables/shopping-list-page/use-ah-prices";
+ import type { ShoppingListItemOut } from "~/lib/api/types/household";
+ 
+ const props = defineProps<{ items: ShoppingListItemOut[] }>();
+@@ -121,6 +130,8 @@ const elsewhere = ref<ShoppingListItemOut[]>([]);
+ 
+ const products = computed(() => buildAhProducts(props.items));
+ const selectedProducts = computed(() => snapshot.value.filter(({ code }) => selectedCodes.value.includes(code)));
++const prices = computed(() => new Map(snapshot.value.map(product => [product.code, getProductPrice(product)])));
++const total = computed(() => sumPrices(selectedProducts.value.map(({ code }) => prices.value.get(code) ?? null)));
+ const cartUrl = computed(() => buildAhCartUrl(selectedProducts.value));
+ 
+ function openDialog() {
+@@ -132,6 +143,10 @@ function openDialog() {
+   dialog.value = true;
+ }
+ 
++function toAmount({ total, bonusTotal }: PackPrice) {
++  return { price: total, bonusPrice: bonusTotal };
++}
++
+ function getAmount(item: ShoppingListItemOut): string {
+   return item.display.replace(item.food?.name ?? "", "").trim() || "1";
+ }
+@@ -147,3 +162,10 @@ function checkSelected() {
+   dialog.value = false;
+ }
+ </script>
++
++<style scoped>
++/* Lets the amounts line up at the right edge */
++:deep(.v-checkbox .v-label) {
++  width: 100%;
++}
++</style>
+diff --git a/frontend/app/components/Domain/ShoppingList/AhListTotal.vue b/frontend/app/components/Domain/ShoppingList/AhListTotal.vue
+new file mode 100644
+index 0000000..ee08301
+--- /dev/null
++++ b/frontend/app/components/Domain/ShoppingList/AhListTotal.vue
+@@ -0,0 +1,32 @@
++<template>
++  <v-card v-if="prices.items.size" variant="outlined" class="ah-list-total my-2">
++    <v-card-text class="py-3">
++      <div v-if="hasAh" class="d-flex justify-space-between align-baseline text-h6">
++        <span>Totaal bij AH</span>
++        <AhAmount class="font-weight-bold" :price="prices.ah.total" :bonus-price="prices.ah.bonusTotal" />
++      </div>
++      <div v-if="prices.elsewhere" class="d-flex justify-space-between align-baseline text-subtitle-1">
++        <span>Andere winkel</span>
++        <AhAmount class="font-weight-bold" :price="prices.elsewhere" />
++      </div>
++      <div v-if="prices.unpriced.length" class="text-caption mt-1">
++        Niet meegeteld: {{ prices.unpriced.map(getName).join(", ") }}
++      </div>
++    </v-card-text>
++  </v-card>
++</template>
++
++<script setup lang="ts">
++import AhAmount from "~/components/Domain/Recipe/AhAmount.vue";
++import { stripUnitHint } from "~/composables/shopping-list-page/use-ah-cart";
++import type { ListPrices } from "~/composables/shopping-list-page/use-ah-prices";
++import type { ShoppingListItemOut } from "~/lib/api/types/household";
++
++const props = defineProps<{ prices: ListPrices }>();
++
++const hasAh = computed(() => props.prices.ah.total > 0);
++
++function getName(item: ShoppingListItemOut): string {
++  return stripUnitHint(item.food?.name || item.note || item.display);
++}
++</script>
+diff --git a/frontend/app/components/Domain/ShoppingList/ShoppingListItem.vue b/frontend/app/components/Domain/ShoppingList/ShoppingListItem.vue
+index 62b7123..e647951 100644
+--- a/frontend/app/components/Domain/ShoppingList/ShoppingListItem.vue
++++ b/frontend/app/components/Domain/ShoppingList/ShoppingListItem.vue
+@@ -35,9 +35,19 @@
+               style="min-width: 0;"
+             >
+               <RecipeIngredientListItem :ingredient="listItem" />
++              <div v-if="price && $vuetify.display.xs" class="ah-item-price text-caption">
++                <AhAmount v-if="price !== 'included'" :price="price.total" :bonus-price="price.bonusTotal" />
++                <template v-else>
++                  al meegeteld
++                </template>
++              </div>
+             </div>
+           </div>
+         </v-col>
++        <v-col v-if="price && !$vuetify.display.xs" cols="auto" class="ah-item-price flex-shrink-0 text-body-2 ml-2">
++          <AhAmount v-if="price !== 'included'" :price="price.total" :bonus-price="price.bonusTotal" />
++          <span v-else class="opacity-70">al meegeteld</span>
++        </v-col>
+         <v-col
+           cols="auto"
+           class="text-right flex-shrink-0"
+@@ -160,6 +170,7 @@
+ 
+ <script setup lang="ts">
+ import { useOnline } from "@vueuse/core";
++import AhAmount from "../Recipe/AhAmount.vue";
+ import RecipeIngredientListItem from "../Recipe/RecipeIngredientListItem.vue";
+ import ShoppingListItemEditor from "./ShoppingListItemEditor.vue";
+ import RecipeList from "~/components/Domain/Recipe/RecipeList.vue";
+@@ -167,6 +178,7 @@ import type { ShoppingListItemOut } from "~/lib/api/types/household";
+ import type { MultiPurposeLabelOut } from "~/lib/api/types/labels";
+ import type { IngredientUnitOut, IngredientFoodOut, RecipeSummary } from "~/lib/api/types/recipe";
+ import { useIngredientTextParser } from "~/composables/recipes";
++import type { PackPrice } from "~/composables/shopping-list-page/use-ah-prices";
+ 
+ const model = defineModel<ShoppingListItemOut>({ type: Object as () => ShoppingListItemOut, required: true });
+ 
+@@ -191,6 +203,11 @@ const props = defineProps({
+     type: Boolean,
+     default: false,
+   },
++  /** What the whole packs cost, or "included" when another line pays for the same product. */
++  price: {
++    type: [Object, String] as PropType<PackPrice | "included">,
++    default: undefined,
++  },
+ });
+ 
+ const emit = defineEmits<{
+diff --git a/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts b/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
+index 7a8beaf..e7cbe01 100644
+--- a/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
++++ b/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
+@@ -1,7 +1,8 @@
+ import { describe, expect, test } from "vitest";
+ import type { RecipeIngredient } from "~/lib/api/types/recipe";
+-import { makeIngredientFood } from "~/tests/factories";
+-import { formatAhDate, getAhPrice, getAhRecipeCost, getFixedPrice, getToday, parseAmount, toEditableFood } from "../use-ah-prices";
++import type { ShoppingListItemOut } from "~/lib/api/types/household";
++import { makeIngredientFood, makeShoppingListItem } from "~/tests/factories";
++import { formatAhDate, getAhPrice, getAhRecipeCost, getFixedPrice, getListPrices, getPortionPrice, getToday, parseAmount, toEditableFood } from "../use-ah-prices";
+ import { getAhCode, getFoodPlace, withCupboard } from "../use-ah-cart";
+ 
+ const TODAY = "2026-12-22";
+@@ -224,3 +225,71 @@ test("dates", () => {
+   expect(formatAhDate("2026-12-22")).toBe("22-12-2026");
+   expect(getToday(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
+ });
++
++describe("getPortionPrice", () => {
++  const carpaccio = food("Carpaccio (per pak)", "AH:1:1", "3.80", bonus("3.40", "1"));
++
++  test("divides what is used by the servings, with and without the discount", () => {
++    const price = getPortionPrice([line(carpaccio, 1, "pak"), line(ricotta, 125, "gram")], 2, TODAY)!;
++    expect(price.amount).toBeCloseTo((3.8 + 1.49) / 2);
++    expect(price.bonusAmount).toBeCloseTo((3.4 + 1.49) / 2);
++    expect(price).toMatchObject({ perPortion: true, incomplete: false });
++  });
++
++  test("gives the whole recipe without servings", () => {
++    for (const servings of [0, null, undefined]) {
++      expect(getPortionPrice([line(ricotta, 125, "gram")], servings, TODAY)).toMatchObject({ amount: 1.49, perPortion: false });
++    }
++  });
++
++  test("tells when a price is missing, but not for the cupboard", () => {
++    const pantry = food("Zout", "Voorraadkast");
++    expect(getPortionPrice([line(ricotta, 125, "gram"), line(pantry, 1)], 1, TODAY)?.incomplete).toBe(false);
++    expect(getPortionPrice([line(ricotta, 125, "gram"), line(food("a", ""), 1)], 1, TODAY)?.incomplete).toBe(true);
++  });
++
++  test("shows nothing without any price", () => {
++    expect(getPortionPrice([], 4, TODAY)).toBeNull();
++    expect(getPortionPrice([line(food("a", ""), 1)], 4, TODAY)).toBeNull();
++  });
++});
++
++describe("getListPrices", () => {
++  const item = (id: string, itemFood: ReturnType<typeof food> | null, quantity: number, unit?: string, checked = false) =>
++    makeShoppingListItem({ id, quantity, checked, display: id, food: itemFood, unit: unit ? { id: unit, name: unit } as ShoppingListItemOut["unit"] : null });
++  const carpaccio = food("Carpaccio (per pak)", "AH:1:1", "3.80", bonus("3.40", "1"));
++
++  test("counts whole packs with the discount", () => {
++    const prices = getListPrices([item("a", ricotta, 150, "gram"), item("b", carpaccio, 1, "pak")], TODAY);
++    expect(prices.items.get("a")).toEqual({ total: 2.98, bonusTotal: 2.98 });
++    expect(prices.items.get("b")).toEqual({ total: 3.8, bonusTotal: 3.4 });
++    expect(prices.ah.total).toBeCloseTo(6.78);
++    expect(prices.ah.bonusTotal).toBeCloseTo(6.38);
++  });
++
++  test("pays once for a product on two lines", () => {
++    const prices = getListPrices([item("a", ricotta, 1, "eetlepel"), item("b", ricotta, 60, "gram"), item("c", ricotta, 60, "gram")], TODAY);
++    expect(prices.items.get("a")).toBe("included");
++    expect(prices.items.get("b")).toMatchObject({ total: 1.49 });
++    expect(prices.items.get("c")).toBe("included");
++    expect(prices.ah.total).toBeCloseTo(1.49);
++  });
++
++  test("leaves out checked items, spoons and items without a price", () => {
++    const prices = getListPrices([
++      item("af", ricotta, 60, "gram", true),
++      item("lepel", carpaccio, 1, "eetlepel"),
++      item("onbekend", food("a", ""), 1),
++      item("los", null, 1),
++    ], TODAY);
++    expect(prices.items.size).toBe(0);
++    expect(prices.ah.total).toBe(0);
++    expect(prices.unpriced.map(({ id }) => id)).toEqual(["lepel", "onbekend", "los"]);
++  });
++
++  test("keeps other shops apart", () => {
++    const oats = food("Eiwit Oats", "", undefined, { koopplek: "elders", vaste_prijs: "19", vaste_prijs_inhoud: "1000" });
++    const prices = getListPrices([item("a", oats, 90, "gram")], TODAY);
++    expect(prices).toMatchObject({ elsewhere: 19, ah: { total: 0 }, unpriced: [] });
++  });
++});
+diff --git a/frontend/app/composables/shopping-list-page/use-ah-prices.ts b/frontend/app/composables/shopping-list-page/use-ah-prices.ts
+index c39e5df..d13d186 100644
+--- a/frontend/app/composables/shopping-list-page/use-ah-prices.ts
++++ b/frontend/app/composables/shopping-list-page/use-ah-prices.ts
+@@ -1,5 +1,6 @@
++import type { ShoppingListItemOut } from "~/lib/api/types/household";
+ import type { IngredientFoodCreate, IngredientFoodOut, RecipeIngredient } from "~/lib/api/types/recipe";
+-import { getAhCode, getFoodPlace, getPackShare, getSpoonSize, getUnitName, toNumber, toWholePacks, type FoodPlace } from "./use-ah-cart";
++import { buildAhProducts, getAhCode, getFoodPlace, getPackShare, getSpoonSize, getUnitName, toNumber, toWholePacks, type AhProduct, type FoodPlace } from "./use-ah-cart";
+ 
+ type Food = IngredientFoodOut | IngredientFoodCreate;
+ type Extras = Record<string, unknown>;
+@@ -233,6 +234,92 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+   };
+ }
+ 
++export interface PortionPrice {
++  amount: number;
++  bonusAmount: number;
++  /** False when the recipe has no number of servings: the amount is for the whole recipe. */
++  perPortion: boolean;
++  /** Some ingredients have no price yet, so the real amount is higher. */
++  incomplete: boolean;
++}
++
++/** What one portion uses. Null when none of the ingredients has a price. */
++export function getPortionPrice(ingredients: RecipeIngredient[], servings?: number | null, today = getToday()): PortionPrice | null {
++  const { lines, used, usedWithBonus } = getAhRecipeCost(ingredients, 1, today);
++  if (lines.every(line => line.used === null)) {
++    return null;
++  }
++
++  const portions = servings && servings > 0 ? servings : null;
++  return {
++    amount: used / (portions ?? 1),
++    bonusAmount: usedWithBonus / (portions ?? 1),
++    perPortion: portions !== null,
++    incomplete: lines.some(line => line.skipped !== null && line.skipped !== "pantry"),
++  };
++}
++
++export interface PackPrice {
++  total: number;
++  bonusTotal: number;
++}
++
++export interface ListPrices {
++  /** What a line costs, by item id. "included" when another line already pays for the same product. */
++  items: Map<string, PackPrice | "included">;
++  ah: PackPrice;
++  elsewhere: number;
++  /** Items that have no price, and spoon-sized amounts that are usually still in the cupboard. */
++  unpriced: ShoppingListItemOut[];
++}
++
++/** What the whole packs of a product cost, or null without a known price. */
++export function getProductPrice(product: AhProduct, today = getToday()): PackPrice | null {
++  const price = getAhPrice(product.items[0]?.food, today);
++  return price && { total: product.packs * price.price, bonusTotal: getBonusTotal(product.packs, price) };
++}
++
++/** Adds up what is paid for several products. */
++export function sumPrices(prices: (PackPrice | null)[]): PackPrice {
++  return prices.reduce<PackPrice>((sum, price) => ({
++    total: sum.total + (price?.total ?? 0),
++    bonusTotal: sum.bonusTotal + (price?.bonusTotal ?? 0),
++  }), { total: 0, bonusTotal: 0 });
++}
++
++/** What the unchecked items of a shopping list cost, in whole packs like the AH cart. */
++export function getListPrices(items: ShoppingListItemOut[], today = getToday()): ListPrices {
++  const prices: ListPrices["items"] = new Map();
++  const paid: PackPrice[] = [];
++
++  for (const product of buildAhProducts(items)) {
++    const price = product.preselected ? getProductPrice(product, today) : null;
++    if (price) {
++      paid.push(price);
++      const payer = product.items.find(item => getSpoonSize(item) === null) ?? product.items[0]!;
++      product.items.forEach(item => prices.set(item.id, item === payer ? price : "included"));
++    }
++  }
++
++  let elsewhere = 0;
++  for (const item of items) {
++    const fixed = item.checked ? null : getFixedPrice(item.food);
++    const share = fixed && getPackShare(item, fixed.packSize);
++    if (fixed && share !== null) {
++      const total = toWholePacks(share) * fixed.price;
++      elsewhere += total;
++      prices.set(item.id, { total, bonusTotal: total });
++    }
++  }
++
++  return {
++    items: prices,
++    ah: sumPrices(paid),
++    elsewhere,
++    unpriced: items.filter(item => !item.checked && !prices.has(item.id)),
++  };
++}
++
+ /** Reads an amount as people type it, with a comma or a point. Null when it isn't one. */
+ export function parseAmount(text: string): number | null {
+   const value = text.trim().replace("€", "").trim().replace(",", ".");
+diff --git a/frontend/app/pages/shopping-lists/[id].vue b/frontend/app/pages/shopping-lists/[id].vue
+index 1b6d319..c155897 100644
+--- a/frontend/app/pages/shopping-lists/[id].vue
++++ b/frontend/app/pages/shopping-lists/[id].vue
+@@ -242,6 +242,7 @@
+                         :units="allUnits || []"
+                         :foods="allFoods || []"
+                         :recipes="recipeMap"
++                        :price="listPrices.items.get(item.id)"
+                         @checked="(item) => {
+                           saveListItem(item);
+                           itemCheckedToast(item);
+@@ -262,6 +263,8 @@
+           </BaseExpansionPanels>
+         </template>
+       </TransitionGroup>
++      <AhListTotal :prices="listPrices" />
++
+       <!-- Checked Items -->
+       <v-expansion-panels v-model="checkedPanel" flat rounded>
+         <v-expansion-panel v-if="listItems.checked && hasMatches(listItems.checked)">
+@@ -391,6 +394,8 @@
+ import { VueDraggable } from "vue-draggable-plus";
+ import RecipeList from "~/components/Domain/Recipe/RecipeList.vue";
+ import AhCartDialog from "~/components/Domain/ShoppingList/AhCartDialog.vue";
++import AhListTotal from "~/components/Domain/ShoppingList/AhListTotal.vue";
++import { getListPrices } from "~/composables/shopping-list-page/use-ah-prices";
+ import MultiPurposeLabelSection from "~/components/Domain/ShoppingList/MultiPurposeLabelSection.vue";
+ import ShoppingListAddItemForm from "~/components/Domain/ShoppingList/ShoppingListAddItemForm.vue";
+ import ShoppingListQuickAdd from "~/components/Domain/ShoppingList/ShoppingListQuickAdd.vue";
+@@ -483,6 +488,8 @@ const {
+   hasSearchResults,
+ } = shoppingListPage;
+ 
++const listPrices = computed(() => getListPrices(shoppingList.value?.listItems ?? []));
++
+ function checkItems(items: ShoppingListItemOut[]) {
+   items.forEach(item => saveListItem({ ...item, checked: true }));
+ }

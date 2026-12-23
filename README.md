@@ -1,9 +1,10 @@
 # Mealie met AH-knop en prijzen
 
-De officiële Mealie-image met drie toevoegingen:
+De officiële Mealie-image met vier toevoegingen:
 - de knop **Naar AH-mandje** op de boodschappenlijst;
 - het blok **Winkel en prijs** bij een levensmiddel (Gegevensbeheer);
-- de kosten van een recept: afrekenen bij AH en verbruik.
+- de kosten van een recept: afrekenen bij AH en verbruik;
+- bedragen op de receptkaarten (per portie), op de boodschappenlijst en in het AH-mandje.
 
 ## Werking
 - Bij een levensmiddel kies je Albert Heijn, andere winkel of voorraadkast, met AH-code, inhoud, prijs en bonus. Dit staat in de extra velden (`extras`) van het levensmiddel. Is er niets gekozen, dan telt een omschrijving als `AH:<productnummer>:<verpakkingsinhoud>` of `Voorraadkast` nog.
@@ -11,11 +12,13 @@ De officiële Mealie-image met drie toevoegingen:
 - Staat iets dat in bezit is toch op de boodschappenlijst, dan neemt de AH-knop het gewoon mee.
 - Hoeveelheden worden per AH-product opgeteld en dan pas naar hele verpakkingen afgerond.
 - Theelepels, eetlepels en snufjes tellen in het mandje als één verpakking en staan standaard uit. Bij verbruik telt een theelepel als 5 en een eetlepel als 15 gram.
+- Een receptkaart toont het verbruik per portie. Zonder porties geldt het bedrag voor het hele recept; "vanaf" betekent dat nog niet elke prijs bekend is.
+- De boodschappenlijst rekent met hele verpakkingen van wat niet is afgevinkt. Lepelmaten en regels zonder prijs staan bij "Niet meegeteld".
 - Regels zonder AH-code krijgen een zoeklink naar ah.nl.
 - "Open AH" opent `https://www.ah.nl/mijnlijst/add-multiple?p=<nr>:<aantal>&...`. Er wordt niets besteld. Daarna kun je de regels laten afvinken.
 
 ## Gekozen aanpak
-Kleine patches in plaats van een volledige fork: bij elke Mealie-versie hoeven alleen `ah-mandje.patch` en daarna `in-bezit.patch` opnieuw te passen. Afgevallen: een losse pagina naast Mealie (extra adres om open te zetten) en een pull request met alleen AH (weinig kans).
+Kleine patches in plaats van een volledige fork: bij elke Mealie-versie hoeven alleen `ah-mandje.patch`, `in-bezit.patch` en `bedragen.patch`, in die volgorde, opnieuw te passen. Afgevallen: een losse pagina naast Mealie (extra adres om open te zetten) en een pull request met alleen AH (weinig kans).
 Database en backend blijven ongewijzigd, dus teruggaan is de officiële image met hetzelfde versienummer terugzetten. De extra velden blijven dan bewaard, maar zijn daar niet zichtbaar.
 
 ## Updates
