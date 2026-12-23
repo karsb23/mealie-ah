@@ -1,0 +1,502 @@
+diff --git a/frontend/app/components/Domain/Recipe/AhRecipeCost.vue b/frontend/app/components/Domain/Recipe/AhRecipeCost.vue
+index 9b57ccf..b38ecfb 100644
+--- a/frontend/app/components/Domain/Recipe/AhRecipeCost.vue
++++ b/frontend/app/components/Domain/Recipe/AhRecipeCost.vue
+@@ -34,29 +34,48 @@
+     <v-card-text v-if="open" class="pt-0">
+-      <h3 class="text-subtitle-2 my-1">
+-        Verbruik
+-      </h3>
+-      <div v-for="(line, index) in counted" :key="`used-${index}`" class="d-flex justify-space-between ga-2">
+-        <span>{{ getText(line) }}</span>
+-        <span class="text-no-wrap">{{ line.estimated ? "± " : "" }}<AhAmount :price="line.used ?? 0" :bonus-price="line.usedWithBonus" /></span>
+-      </div>
+-
+-      <template v-if="cost.purchases.length">
+-        <h3 class="text-subtitle-2 mt-4 mb-1">
+-          Kopen
+-        </h3>
+-        <div v-for="purchase in cost.purchases" :key="purchase.key">
+-          <div class="d-flex justify-space-between ga-2">
+-            <span>{{ purchase.packs }}× {{ stripUnitHint(purchase.name) }}{{ purchase.elsewhere ? " (andere winkel)" : "" }}</span>
+-            <AhAmount :price="purchase.total" :bonus-price="purchase.bonusTotal" />
+-          </div>
+-          <div v-if="purchase.sizes" class="ah-sizes text-caption">
+-            {{ purchase.sizes }}
+-          </div>
+-          <template v-for="pack in purchase.chosen" :key="pack.code">
+-            <div v-if="pack.price?.bonus" class="text-caption">
+-              {{ pack.price.bonus.label }}, t/m {{ formatAhDate(pack.price.bonus.until) }}
+-            </div>
+-          </template>
+-        </div>
+-      </template>
++      <table v-if="cost.purchases.length" class="ah-cost-table">
++        <thead>
++          <tr>
++            <td />
++            <th scope="col">
++              Verbruik
++            </th>
++            <th scope="col">
++              Afrekenen
++            </th>
++          </tr>
++        </thead>
++        <tbody v-for="purchase in cost.purchases" :key="purchase.key">
++          <tr>
++            <th colspan="3" scope="rowgroup">
++              {{ stripUnitHint(purchase.name) }}
++            </th>
++          </tr>
++          <tr class="ah-needed">
++            <td>{{ purchase.lines.map(getAmount).join(" + ") }} nodig</td>
++            <td><AhAmount v-bind="getUsed(purchase)" /></td>
++            <td>
++              <span v-if="purchase.elsewhere">andere winkel</span>
++              <AhAmount v-else :price="purchase.total" :bonus-price="purchase.bonusTotal" />
++            </td>
++          </tr>
++          <tr v-for="pack in purchase.chosen" :key="pack.code" class="ah-pack">
++            <td colspan="2">
++              {{ pack.count }}× {{ getSizeText(purchase.name, pack.size, purchase.lines.map(({ ingredient }) => ingredient)) }}
++              <div v-if="pack.price?.bonus">
++                {{ pack.price.bonus.label }}, t/m {{ formatAhDate(pack.price.bonus.until) }}
++              </div>
++            </td>
++            <td><AhAmount :price="pack.total" :bonus-price="pack.bonusTotal" /></td>
++          </tr>
++        </tbody>
++        <tfoot>
++          <tr>
++            <th scope="row">
++              Totaal
++            </th>
++            <td><AhAmount :price="cost.used" :bonus-price="cost.usedWithBonus" /></td>
++            <td><AhAmount :price="cost.checkout" :bonus-price="cost.checkoutWithBonus" /></td>
++          </tr>
++        </tfoot>
++      </table>
+ 
+@@ -72,10 +91,4 @@
+ 
+-      <p class="text-caption mt-3 mb-0">
+-        <template v-if="counted.some(line => line.estimated)">
+-          ± is een schatting: een theelepel telt als 5 en een eetlepel als 15 gram. Lepels tellen niet mee bij
+-          afrekenen.
+-        </template>
+-        <template v-if="cost.measuredOn">
+-          Prijzen van {{ formatAhDate(cost.measuredOn) }}.
+-        </template>
++      <p v-if="cost.measuredOn" class="text-caption mt-3 mb-0">
++        Prijzen van {{ formatAhDate(cost.measuredOn) }}
+       </p>
+@@ -92,3 +105,6 @@ import {
+   getAhRecipeCost,
++  getSizeText,
++  withShortUnit,
+   type AhCostLine,
++  type AhPurchase,
+   type AhSkipReason,
+@@ -105,2 +121,3 @@ const SKIP_TEXTS: Record<AhSkipReason, string> = {
+   quantity: "geen hoeveelheid",
++  spoon: "lepelmaat",
+   unit: "eenheid past niet",
+@@ -117,3 +134,2 @@ const ingredients = computed(() => props.ingredients.map(ingredient => ({
+ const cost = computed(() => getAhRecipeCost(ingredients.value, props.scale));
+-const counted = computed(() => cost.value.lines.filter(line => !line.skipped));
+ const skipped = computed(() => cost.value.lines.filter(line => line.skipped));
+@@ -139,2 +155,13 @@ const hasBonus = computed(() => cost.value.checkout - cost.value.checkoutWithBon
+ 
++function getUsed({ lines }: AhPurchase) {
++  return {
++    price: lines.reduce((sum, line) => sum + (line.used ?? 0), 0),
++    bonusPrice: lines.reduce((sum, line) => sum + (line.usedWithBonus ?? 0), 0),
++  };
++}
++
++function getAmount({ ingredient }: AhCostLine): string {
++  return parseIngredientText({ ...withShortUnit(ingredient), food: null, note: "" }, props.scale, false);
++}
++
+ function getName({ ingredient }: AhCostLine): string {
+@@ -146,3 +173,3 @@ function getText({ ingredient }: AhCostLine): string {
+   const { food, note, referencedRecipe } = ingredient;
+-  const text = parseIngredientText({ ...ingredient, note: food ? "" : note }, props.scale, false);
++  const text = parseIngredientText({ ...withShortUnit(ingredient), note: food ? "" : note }, props.scale, false);
+   return stripUnitHint(text) || referencedRecipe?.name || "";
+@@ -150 +177,41 @@ function getText({ ingredient }: AhCostLine): string {
+ </script>
++
++<style scoped>
++.ah-cost-table {
++  width: 100%;
++  border-collapse: collapse;
++}
++
++.ah-cost-table :is(th, td) {
++  padding: 2px 0 2px 12px;
++  text-align: right;
++  vertical-align: top;
++}
++
++.ah-cost-table :is(th, td):first-child {
++  padding-left: 0;
++  text-align: left;
++}
++
++.ah-cost-table :is(tbody, tfoot) {
++  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
++}
++
++.ah-cost-table .ah-pack > td {
++  opacity: 0.7;
++}
++
++.ah-cost-table .ah-pack > td:first-child {
++  padding-left: 12px;
++}
++
++.ah-cost-table tfoot :is(th, td) {
++  font-weight: bold;
++}
++
++/* A discount goes below the normal price, so that both columns fit on a phone */
++.ah-cost-table :deep(s) {
++  display: block;
++  margin: 0 !important;
++}
++</style>
+diff --git a/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue b/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
+index ed398fb..622c2c1 100644
+--- a/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
++++ b/frontend/app/components/Domain/ShoppingList/AhCartDialog.vue
+@@ -21,22 +21,24 @@
+         <template v-if="!opened">
+-          <v-checkbox
+-            v-for="product in snapshot"
+-            :key="product.code"
+-            v-model="selectedCodes"
+-            :value="product.code"
+-            color="primary"
+-            density="comfortable"
+-            hide-details
+-          >
+-            <template #label>
+-              <span class="font-weight-bold mr-2">{{ product.packs }}×</span>
+-              <span class="flex-grow-1">
+-                {{ stripUnitHint(product.name) }}
+-                <span class="d-block text-caption">{{ product.items.map(getAmount).join(" + ") }}</span>
+-                <span v-if="product.sizes" class="ah-sizes d-block text-caption font-weight-bold">{{ product.sizes }}</span>
+-              </span>
+-              <AhAmount v-if="product.price" class="ml-2" v-bind="toAmount(product.price)" />
+-              <span v-else class="ml-2 text-caption text-no-wrap">nog geen prijs</span>
+-            </template>
+-          </v-checkbox>
++          <div v-for="product in snapshot" :key="product.code" class="ah-ingredient py-2">
++            <div class="d-flex justify-space-between align-baseline ga-2">
++              <strong>{{ stripUnitHint(product.name) }}</strong>
++              <span class="text-right text-body-2 opacity-70">{{ product.items.map(getAmount).join(" + ") }} nodig</span>
++            </div>
++            <v-checkbox
++              v-for="pack in product.chosen"
++              :key="pack.code"
++              v-model="selectedPacks"
++              :value="getPackKey(product, pack)"
++              :aria-label="`${stripUnitHint(product.name)}, ${pack.count}× ${getSizeText(product.name, pack.size, product.items)}`"
++              color="primary"
++              density="compact"
++              hide-details
++            >
++              <template #label>
++                <span class="flex-grow-1">{{ pack.count }}× {{ getSizeText(product.name, pack.size, product.items) }}</span>
++                <AhAmount v-if="pack.price" v-bind="toAmount(pack)" />
++                <span v-else class="text-caption text-no-wrap">nog geen prijs</span>
++              </template>
++            </v-checkbox>
++          </div>
+ 
+@@ -75,3 +77,3 @@
+         <p v-else class="py-4">
+-          Staat alles in je AH-mandje? Vink de {{ selectedProducts.length }} producten dan hier af.
++          Staat alles in je AH-mandje? Vink de {{ selectedProducts.length }} ingrediënten dan hier af.
+         </p>
+@@ -109,2 +111,3 @@
+ import AhAmount from "~/components/Domain/Recipe/AhAmount.vue";
++import { useIngredientTextParser } from "~/composables/recipes";
+ import {
+@@ -114,3 +117,12 @@ import {
+ } from "~/composables/shopping-list-page/use-ah-cart";
+-import { buildAhCartUrl, buildAhProducts, sumPrices, type AhProduct, type PackPrice } from "~/composables/shopping-list-page/use-ah-prices";
++import {
++  buildAhCartUrl,
++  buildAhProducts,
++  getSizeText,
++  sumPrices,
++  withShortUnit,
++  type AhProduct,
++  type ChosenPack,
++  type PackPrice,
++} from "~/composables/shopping-list-page/use-ah-prices";
+ import type { ShoppingListItemOut } from "~/lib/api/types/household";
+@@ -120,5 +132,7 @@ const emit = defineEmits<{ (e: "check", items: ShoppingListItemOut[]): void }>()
+ 
++const { parseIngredientText } = useIngredientTextParser();
++
+ const dialog = ref(false);
+ const opened = ref(false);
+-const selectedCodes = ref<string[]>([]);
++const selectedPacks = ref<string[]>([]);
+ // The list refreshes in the background. The dialog keeps the products as they were when it opened.
+@@ -129,4 +143,7 @@ const elsewhere = ref<ShoppingListItemOut[]>([]);
+ const products = computed(() => buildAhProducts(props.items));
+-const selectedProducts = computed(() => snapshot.value.filter(({ code }) => selectedCodes.value.includes(code)));
+-const total = computed(() => sumPrices(selectedProducts.value.map(({ price }) => price)));
++/** The products with only the packs that are ticked. */
++const selectedProducts = computed(() => snapshot.value
++  .map(product => ({ ...product, chosen: product.chosen.filter(pack => selectedPacks.value.includes(getPackKey(product, pack))) }))
++  .filter(({ chosen }) => chosen.length));
++const total = computed(() => sumPrices(selectedProducts.value.flatMap(({ chosen }) => chosen)));
+ const cartUrl = computed(() => buildAhCartUrl(selectedProducts.value));
+@@ -137,3 +154,5 @@ function openDialog() {
+   elsewhere.value = getItemsFromElsewhere(props.items);
+-  selectedCodes.value = snapshot.value.filter(product => product.preselected).map(({ code }) => code);
++  selectedPacks.value = snapshot.value
++    .filter(product => product.preselected)
++    .flatMap(product => product.chosen.map(pack => getPackKey(product, pack)));
+   opened.value = false;
+@@ -142,2 +161,7 @@ function openDialog() {
+ 
++/** Two foods can share a pack, so its own code isn't enough. */
++function getPackKey(product: AhProduct, pack: ChosenPack): string {
++  return `${product.code}-${pack.code}`;
++}
++
+ function toAmount({ total, bonusTotal }: PackPrice) {
+@@ -147,3 +171,3 @@ function toAmount({ total, bonusTotal }: PackPrice) {
+ function getAmount(item: ShoppingListItemOut): string {
+-  return item.display.replace(item.food?.name ?? "", "").trim() || "1";
++  return parseIngredientText({ ...withShortUnit(item), food: null }, 1, false) || "1";
+ }
+@@ -163,2 +187,6 @@ function checkSelected() {
+ <style scoped>
++.ah-ingredient + .ah-ingredient {
++  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
++}
++
+ /* Lets the amounts line up at the right edge */
+diff --git a/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts b/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
+index 7e2fc2a..c0ad86c 100644
+--- a/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
++++ b/frontend/app/composables/shopping-list-page/__tests__/use-ah-prices.test.ts
+@@ -4,3 +4,3 @@ import type { ShoppingListItemOut } from "~/lib/api/types/household";
+ import { makeIngredientFood, makeShoppingListItem } from "~/tests/factories";
+-import { buildAhCartUrl, buildAhProducts, choosePacks, formatAhDate, getAhPacks, getAhPrice, getAhRecipeCost, getFixedPrice, getListPrices, getPortionPrice, getToday, parseAmount, toEditableFood } from "../use-ah-prices";
++import { buildAhCartUrl, buildAhProducts, choosePacks, formatAhDate, getAhPacks, getAhPrice, getAhRecipeCost, getFixedPrice, getListPrices, getPortionPrice, getSizeText, getToday, parseAmount, toEditableFood } from "../use-ah-prices";
+ import { getAhCode, getFoodPlace, withCupboard } from "../use-ah-cart";
+@@ -64,3 +64,3 @@ describe("getAhRecipeCost", () => {
+     expect(cost.used).toBeCloseTo(2.1456);
+-    expect(cost.purchases[0]).toMatchObject({ packs: 2 });
++    expect(cost.purchases[0]!.chosen).toMatchObject([{ count: 2 }]);
+     expect(cost.checkout).toBeCloseTo(2.98);
+@@ -71,2 +71,3 @@ describe("getAhRecipeCost", () => {
+     expect(cost.purchases).toHaveLength(1);
++    expect(cost.purchases[0]!.lines).toEqual(cost.lines);
+     expect(cost.checkout).toBeCloseTo(1.49);
+@@ -74,7 +75,6 @@ describe("getAhRecipeCost", () => {
+ 
+-  test("estimates spoons and leaves them out of the checkout", () => {
++  test("leaves out spoons", () => {
+     const cost = getAhRecipeCost([line(food("Uienpoeder", "AH:1:50", "3.00"), 2, "theelepel")], 1, TODAY);
+-    expect(cost.lines[0]).toMatchObject({ estimated: true, skipped: null });
+-    expect(cost.used).toBeCloseTo(0.6);
+-    expect(cost.checkout).toBe(0);
++    expect(cost.lines[0]).toMatchObject({ used: null, skipped: "spoon" });
++    expect([cost.used, cost.checkout, cost.purchases]).toEqual([0, 0, []]);
+   });
+@@ -93,3 +93,3 @@ describe("getAhRecipeCost", () => {
+     ], 1, TODAY);
+-    expect(cost.lines.map(l => l.skipped)).toEqual(["code", "code", "pantry", "price", "quantity", "unit", "unit", "unit"]);
++    expect(cost.lines.map(l => l.skipped)).toEqual(["code", "code", "pantry", "price", "quantity", "unit", "unit", "spoon"]);
+     expect([cost.used, cost.checkout, cost.measuredOn]).toEqual([0, 0, null]);
+@@ -333,2 +333,19 @@ describe("foods in more than one pack size", () => {
+ 
++  test("names the size in the unit of the food", () => {
++    expect(getSizeText("Risotto (per gram)", 500)).toBe("500 gram");
++    expect(getSizeText("Ei (per stuk)", 12)).toBe("12 stuks");
++    expect(getSizeText("Courgette (per stuk)", 1)).toBe("stuk");
++    expect(getSizeText("Paprika mix (per zak)", 1)).toBe("zak");
++    expect(getSizeText("Knoflook (per teen)", 25)).toBe("verpakking van 25");
++  });
++
++  test("shortens the unit when the lines know an abbreviation", () => {
++    const lines = [{ unit: null }, { unit: { name: "gram", abbreviation: "gr" } }, { unit: { name: "stuk", abbreviation: "st" } }, { unit: { name: "zak", abbreviation: "" } }];
++    expect(getSizeText("Risotto (per gram)", 500, lines)).toBe("500 gr");
++    expect(getSizeText("Ei (per stuk)", 12, lines)).toBe("12 st");
++    expect(getSizeText("Courgette (per stuk)", 1, lines)).toBe("st");
++    expect(getSizeText("Paprika mix (per zak)", 1, lines)).toBe("zak");
++    expect(getSizeText("Melk (per milliliter)", 1000, lines)).toBe("1000 milliliter");
++  });
++
+   test("leaves the least over at the same price", () => {
+diff --git a/frontend/app/composables/shopping-list-page/use-ah-cart.ts b/frontend/app/composables/shopping-list-page/use-ah-cart.ts
+index c298554..0afbc57 100644
+--- a/frontend/app/composables/shopping-list-page/use-ah-cart.ts
++++ b/frontend/app/composables/shopping-list-page/use-ah-cart.ts
+@@ -17,13 +17,4 @@ const PACK_UNITS = new Set(["pak", "pakje", "doos", "blik", "blikje", "pot", "po
+ 
+-/**
+- * Amounts too small to tell how much of a pack they use. Usually still in the cupboard.
+- * The size is a rough number of grams or milliliters, or null when there is no sensible one.
+- */
+-const SPOON_UNITS: Record<string, number | null> = {
+-  theelepel: 5,
+-  eetlepel: 15,
+-  snuf: null,
+-  snufje: null,
+-  scheutje: null,
+-};
++/** Amounts too small to tell how much of a pack they use. Usually still in the cupboard. */
++const SPOON_UNITS = new Set(["theelepel", "eetlepel", "snuf", "snufje", "scheutje"]);
+ 
+@@ -124,5 +115,4 @@ export function getUnitName(item: Amount): string {
+ 
+-/** The rough size of one spoon, or null when the item isn't measured in spoons. */
+-export function getSpoonSize(item: Amount): number | null {
+-  return SPOON_UNITS[getUnitName(item)] ?? null;
++export function isSpoonSized(item: Amount): boolean {
++  return SPOON_UNITS.has(getUnitName(item));
+ }
+@@ -132,3 +122,3 @@ export function getPackShare(item: Amount, packSize: number): number | null {
+   const unit = getUnitName(item);
+-  if (unit in SPOON_UNITS) {
++  if (SPOON_UNITS.has(unit)) {
+     return null;
+diff --git a/frontend/app/composables/shopping-list-page/use-ah-prices.ts b/frontend/app/composables/shopping-list-page/use-ah-prices.ts
+index acb1740..f573320 100644
+--- a/frontend/app/composables/shopping-list-page/use-ah-prices.ts
++++ b/frontend/app/composables/shopping-list-page/use-ah-prices.ts
+@@ -7,4 +7,4 @@ import {
+   getPackShare,
+-  getSpoonSize,
+   getUnitName,
++  isSpoonSized,
+   toNumber,
+@@ -69,3 +69,3 @@ export interface AhProduct {
+ 
+-export type AhSkipReason = "code" | "pantry" | "price" | "quantity" | "unit";
++export type AhSkipReason = "code" | "pantry" | "price" | "quantity" | "spoon" | "unit";
+ 
+@@ -77,4 +77,2 @@ export interface AhCostLine {
+   usedWithBonus: number | null;
+-  /** Spoons are converted with a fixed size, so the amount is an estimate. */
+-  estimated: boolean;
+   skipped: AhSkipReason | null;
+@@ -87,5 +85,5 @@ export interface AhPurchase extends PackPrice {
+   name: string;
+-  packs: number;
+   chosen: ChosenPack[];
+-  sizes: string;
++  /** The ingredients that these packs are for. */
++  lines: AhCostLine[];
+ }
+@@ -252,11 +250,29 @@ export function choosePacks(packs: Pack[], amount: number): ChosenPack[] {
+ 
+-/** The pack size with the unit that the food name mentions, such as "400 gram". */
+-export function getSizeText(name: string, size: number): string {
++type Unit = NonNullable<RecipeIngredient["unit"]>;
++
++/** Makes Mealie write the abbreviation of the unit, or its name when it has none. */
++export function withShortUnit<T extends { unit?: Unit | null }>(item: T): T {
++  return item.unit ? { ...item, unit: { ...item.unit, useAbbreviation: true } } : item;
++}
++
++/**
++ * The pack size in the unit that the food name mentions, such as "400 gr", "12 st" or "zak".
++ * The abbreviation comes from the units of the lines that need the pack.
++ */
++export function getSizeText(name: string, size: number, lines: { unit?: Unit | null }[] = []): string {
+   const unit = name.match(UNIT_HINT_PATTERN)?.[1]?.trim().toLowerCase() ?? "";
++  const known = lines.find(line => line.unit?.name?.toLowerCase() === unit)?.unit;
++  const short = (size === 1 ? "" : known?.pluralAbbreviation) || known?.abbreviation;
+   const amount = String(size).replace(".", ",");
+-  return MEASURE_UNITS.has(unit) ? `${amount} ${unit}` : `inhoud ${amount}`;
++  if (MEASURE_UNITS.has(unit)) {
++    return `${amount} ${short || unit}`;
++  }
++  if (size === 1) {
++    return short || unit || "stuk";
++  }
++  return unit === "stuk" ? `${amount} ${short || "stuks"}` : `verpakking van ${amount}`;
+ }
+ 
+-function getSizesText(name: string, packs: Pack[], chosen: ChosenPack[]): string {
+-  return packs.length > 1 ? chosen.map(({ count, size }) => `${count}× ${getSizeText(name, size)}`).join(" + ") : "";
++function getSizesText(name: string, packs: Pack[], chosen: ChosenPack[], items: ShoppingListItemOut[]): string {
++  return packs.length > 1 ? chosen.map(({ count, size }) => `${count}× ${getSizeText(name, size, items)}`).join(" + ") : "";
+ }
+@@ -292,3 +308,3 @@ export function buildAhProducts(items: ShoppingListItemOut[], today = getToday()
+       price: chosen.every(pack => pack.price) ? sumPrices(chosen) : null,
+-      sizes: getSizesText(name, packs, chosen),
++      sizes: getSizesText(name, packs, chosen, items),
+       preselected,
+@@ -312,3 +328,3 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+   // What every counted line uses, in the unit of the pack size
+-  const amounts = new Map<AhCostLine, { key: string; amount: number; packs: Pack[] }>();
++  const amounts = new Map<AhCostLine, { key: string; amount: number }>();
+ 
+@@ -318,3 +334,3 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+     const skip = (skipped: AhSkipReason): AhCostLine => (
+-      { ingredient, place, used: null, usedWithBonus: null, estimated: false, skipped }
++      { ingredient, place, used: null, usedWithBonus: null, skipped }
+     );
+@@ -348,5 +364,4 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+     const packShare = getPackShare(ingredient, packSize);
+-    const spoonSize = getSpoonSize(ingredient);
+-    if (packShare === null && spoonSize === null) {
+-      return skip("unit");
++    if (packShare === null) {
++      return skip("spoon");
+     }
+@@ -354,12 +369,9 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+     const key = ah?.code ?? `elders-${ingredient.food!.name}`;
+-    const amount = scale * (packShare === null ? ingredient.quantity * spoonSize! : packShare * packSize);
+-    if (packShare !== null) {
+-      // Spoons don't count here: those products are usually still in the cupboard
+-      const product = products.get(key) ?? { name: ingredient.food!.name, amount: 0, packs, elsewhere: !ah };
+-      product.amount += amount;
+-      products.set(key, product);
+-    }
++    const amount = scale * packShare * packSize;
++    const product = products.get(key) ?? { name: ingredient.food!.name, amount: 0, packs, elsewhere: !ah };
++    product.amount += amount;
++    products.set(key, product);
+ 
+-    const line = { ingredient, place, used: 0, usedWithBonus: 0, estimated: packShare === null, skipped: null };
+-    amounts.set(line, { key, amount, packs });
++    const line = { ingredient, place, used: 0, usedWithBonus: 0, skipped: null };
++    amounts.set(line, { key, amount });
+     return line;
+@@ -373,5 +385,4 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+       name,
+-      packs: chosen.reduce((sum, { count }) => sum + count, 0),
+       chosen,
+-      sizes: getSizesText(name, packs, chosen),
++      lines: [],
+       ...sumPrices(chosen),
+@@ -384,6 +395,6 @@ export function getAhRecipeCost(ingredients: RecipeIngredient[], scale = 1, toda
+   const purchaseByKey = new Map(purchases.map(purchase => [purchase.key, purchase]));
+-  for (const [line, { key, amount, packs }] of amounts) {
+-    const purchase = purchaseByKey.get(key);
+-    const chosen = purchase?.chosen ?? packs.filter(pack => pack.price).slice(0, 1).map(pack => ({ ...takePacks(pack, 1), bonusTotal: pack.price!.price }));
+-    const { total, bonusTotal } = sumPrices(chosen);
++  for (const [line, { key, amount }] of amounts) {
++    const purchase = purchaseByKey.get(key)!;
++    const { chosen, total, bonusTotal } = purchase;
++    purchase.lines.push(line);
+     line.used = amount * total / getTotalSize(chosen);
+@@ -454,3 +465,3 @@ export function getListPrices(items: ShoppingListItemOut[], today = getToday()):
+       paid.push(price);
+-      const payer = product.items.find(item => getSpoonSize(item) === null) ?? product.items[0]!;
++      const payer = product.items.find(item => !isSpoonSized(item)) ?? product.items[0]!;
+       product.items.forEach(item => prices.set(item.id, item === payer ? price : "included"));
